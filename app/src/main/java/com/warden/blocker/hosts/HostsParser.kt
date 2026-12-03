@@ -1,15 +1,18 @@
 package com.warden.blocker.hosts
 
 /**
- * Turns hosts files, plain domain lists and simple Adblock rules into clean domain names.
+ * Turns hosts files, plain domain lists and Adblock-style rules into clean domain names.
+ * The format is recognised per line, so mixed files and every common list work without a
+ * format choice:
+ *  - hosts: `0.0.0.0 ads.example.com tracker.example.com  # comment` (any IPv4/IPv6 sink address)
+ *  - plain domains: `ads.example.com`, also wildcard style `*.ads.example.com` (OISD, hagezi)
+ *  - Adblock / AdGuard DNS: `||ads.example.com^`, `||*.ads.example.com^`, `ads.example.com^`;
+ *    `$important` / `$all` / `$document` allowed, rules with other modifiers, paths, cosmetic
+ *    rules (`##`) and exceptions (`@@`) are skipped.
  *
- * Accepted line shapes:
- *  - `0.0.0.0 ads.example.com tracker.example.com  # comment` (any IPv4/IPv6 sink address)
- *  - `ads.example.com` (one domain per line)
- *  - `||ads.example.com^` (Adblock; `$important` / `$all` allowed, other modifiers skipped)
- *
- * Loopback names, bare IPs, single-label names, wildcards and anything that isn't a valid
- * DNS name are dropped. Pure Kotlin so it can be unit-tested without Android.
+ * A wildcard `*.example.com` becomes `example.com`: the filter blocks a domain with all its
+ * subdomains anyway. Loopback names, bare IPs, single-label names, inner wildcards and anything
+ * that isn't a valid DNS name are dropped. Pure Kotlin so it can be unit-tested without Android.
  */
 object HostsParser {
 
@@ -18,6 +21,12 @@ object HostsParser {
         "ip6-localhost", "ip6-loopback", "ip6-localnet", "ip6-mcastprefix",
         "ip6-allnodes", "ip6-allrouters", "ip6-allhosts",
     )
+
+    /** Element hiding / scriptlet rules: page cosmetics, nothing DNS can block. */
+    private val COSMETIC_MARKERS = listOf("##", "#@#", "#?#", "#$#", "#%#")
+
+    /** Adblock modifiers that still mean "block the whole domain"; any other one is skipped. */
+    private val DNS_MODIFIERS = setOf("important", "all", "document", "doc")
 
     /** Parse a whole list; result is lowercase, de-duplicated, in first-seen order. */
     fun parse(lines: Sequence<String>): Set<String> {
@@ -30,32 +39,38 @@ object HostsParser {
     fun parseLine(line: String, emit: (String) -> Unit) {
         var text = line.removePrefix("\uFEFF").trim()
         if (text.isEmpty() || text[0] == '!' || text[0] == '[' || text.startsWith("@@")) return
+        // Cosmetic rules (`example.com##.ad`) hide page elements; cutting at '#' would block the site.
+        if (COSMETIC_MARKERS.any { it in text }) return
         text = text.substringBefore('#').trim()
         if (text.isEmpty()) return
 
         if (text.startsWith("||")) {
-            adblockDomain(text)?.let(emit)
+            adblockDomain(text.substring(2))?.let(emit)
             return
         }
 
         val tokens = tokenize(text)
         when {
             isIpAddress(tokens[0]) -> for (i in 1 until tokens.size) normalize(tokens[i])?.let(emit)
-            tokens.size == 1 -> normalize(tokens[0])?.let(emit)
+            tokens.size == 1 && '^' in text -> adblockDomain(text)?.let(emit) // AdGuard DNS `example.com^`
+            tokens.size == 1 -> listEntry(tokens[0])?.let(emit)
             // Anything else ("foo bar baz") isn't a format we understand — skip it.
         }
     }
 
-    /** `||example.com^` → `example.com`; null for rules DNS can't express. */
-    private fun adblockDomain(rule: String): String? {
-        val body = rule.substring(2)
+    /** `example.com^` (after `||`) → `example.com`; null for rules DNS can't express. */
+    private fun adblockDomain(body: String): String? {
         val end = body.indexOfFirst { it == '^' || it == '/' || it == '$' || it == '|' }
         if (end <= 0) return null
         val rest = body.substring(end)
-        val plain = rest == "^" || rest == "^|" || rest == "^\$important" || rest == "^\$all"
+        val plain = rest == "^" || rest == "^|" ||
+            (rest.startsWith("^$") && rest.substring(2).split(',').all { it in DNS_MODIFIERS })
         if (!plain) return null
-        return normalize(body.substring(0, end))
+        return listEntry(body.substring(0, end))
     }
+
+    /** A list entry: a domain, or `*.domain` which the filter covers by blocking the domain. */
+    private fun listEntry(token: String): String? = normalize(token.removePrefix("*."))
 
     /** Lowercase, drop a trailing dot, and validate. */
     fun normalize(token: String): String? {

@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.warden.blocker.hosts.HostsListRepository
 import com.warden.blocker.hosts.HostsSource
+import com.warden.blocker.hosts.HostsTemplate
 import com.warden.blocker.hosts.HostsTemplates
 import com.warden.blocker.hosts.ImportProgress
 import com.warden.blocker.ui.CardSpacing
@@ -141,20 +142,26 @@ fun HostsListsScreen(onBack: () -> Unit, vm: HostsViewModel = viewModel(), times
                 item(key = "templates") {
                     Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionHeader("Ready-made lists")
-                        SupportingText("From github.com/StevenBlack/hosts. The add-ons work on top of Unified.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HostsTemplates.ALL.forEach { t ->
-                                val added = sources.any { it.url == t.url }
-                                FilterChip(
-                                    selected = added,
-                                    onClick = { if (!added) vm.addTemplate(t) },
-                                    enabled = added || !busy,
-                                    label = { Text(t.name) },
-                                    leadingIcon = {
-                                        Icon(if (added) Icons.Filled.Check else Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    },
-                                )
+                        HostsTemplates.ALL.groupBy { it.group }.forEach { (group, templates) ->
+                            Text(group.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                            SupportingText(group.note)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                templates.forEach { t ->
+                                    val added = sources.any { it.url == t.url }
+                                    FilterChip(
+                                        selected = added,
+                                        onClick = { if (!added) vm.addTemplate(t) },
+                                        enabled = added || !busy,
+                                        label = { Text(t.name) },
+                                        leadingIcon = {
+                                            Icon(if (added) Icons.Filled.Check else Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                    )
+                                }
                             }
+                            // Size guide, e.g. "OISD Small ~64k · OISD Big ~210k" (add-ons have none).
+                            val sizes = templates.mapNotNull { t -> templateSize(t)?.let { "${t.name} $it" } }
+                            if (sizes.isNotEmpty()) SupportingText(sizes.joinToString(" · "))
                         }
                     }
                 }
@@ -320,3 +327,6 @@ private fun formatMegabytes(bytes: Long): String = "%.1f MB".format(bytes / (102
 
 private fun formatDate(millis: Long): String =
     if (millis <= 0) "never" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
+
+/** "~64k" from a template's description, shown next to the chips as a size guide. */
+private fun templateSize(t: HostsTemplate): String? = Regex("~[0-9]+k").find(t.description)?.value

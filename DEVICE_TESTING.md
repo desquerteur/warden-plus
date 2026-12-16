@@ -53,6 +53,14 @@ Do this per app; expect to revisit when apps update.
 - With blocking on, reboot the phone.
 - ✅ The DNS filter should re-arm automatically (BootReceiver).
 
+### 7. Pop-up and split-screen windows (Galaxy Fold, issue #3)
+- Block an app (e.g. Clock), then open it as a **pop-up** (Recents → app icon → *Open in pop-up view*).
+- ✅ The pop-up shows "<App> is blocked" exactly over its window; the rest of the screen stays usable.
+- Move it, resize it, minimise it to the bubble and restore it. ✅ Covered again each time it is visible.
+- **Close window** on the cover. ✅ The pop-up closes (or Recents opens to swipe it away).
+- Put the blocked app in one half of a **split screen**. ✅ Only that half is covered.
+- `adb shell setprop log.tag.WardenWindows DEBUG` + `adb logcat -s WardenWindows` shows what the guard does.
+
 ## Report back
 Note which feeds detected correctly (and paste any `resource-id`s that need adding), whether
 DoH bypassed the block in your browser, and anything that didn't behave — those become the

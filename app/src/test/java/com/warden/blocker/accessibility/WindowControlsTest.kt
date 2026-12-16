@@ -46,6 +46,17 @@ class WindowControlsTest {
         assertSame(max, hit.target)
     }
 
+    @Test fun coversCloseButtonClosesInsteadOfMaximizing() {
+        val close = button("com.android.systemui:id/close_window", x = 1450)
+        val max = button("com.android.systemui:id/maximize_window", x = 1340)
+        val min = button("com.android.systemui:id/minimize_window", x = 1230)
+        val hit = WindowControls.find(listOf(caption(max, min, close)), window, strip, WindowControls.CLOSE_FIRST)!!
+        assertEquals(Control.CLOSE, hit.control)
+        assertSame(close, hit.target)
+        // No close button: minimise is the next best way off the screen.
+        assertEquals(Control.MINIMIZE, WindowControls.find(listOf(caption(max, min)), window, strip, WindowControls.CLOSE_FIRST)?.control)
+    }
+
     @Test fun olderAndroidDecorCaptionInTheAppsOwnWindow() {
         // Android 10–13: DecorCaptionView inside the app window, framework ids.
         val close = button("android:id/close_window")

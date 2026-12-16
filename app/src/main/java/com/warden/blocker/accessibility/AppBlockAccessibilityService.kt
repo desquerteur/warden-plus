@@ -13,6 +13,7 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Toast
 import com.warden.blocker.block.AccessDecision
 import com.warden.blocker.block.LimitReason
 import com.warden.blocker.feature.AppFeature
@@ -20,9 +21,11 @@ import com.warden.blocker.feature.FeatureCatalog
 import com.warden.blocker.feature.FeatureDetector
 import com.warden.blocker.guard.SettingsGuardHook
 import com.warden.blocker.system.AccessibilityAlert
+import com.warden.blocker.stats.StatsRecorder
 import com.warden.blocker.system.BlockLoopAlert
 import com.warden.blocker.time.TrustedClock
 import com.warden.blocker.ui.intercept.InterceptActivity
+import com.warden.blocker.usage.AppsHelper
 import com.warden.blocker.util.CriticalApps
 import com.warden.blocker.wardenContainer
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +45,9 @@ import kotlinx.coroutines.withContext
  * Only an app the user really opened is blocked: [ForegroundGate] filters out widgets on the
  * home screen, overlays, keyboards and the like, and keeps the block screen from looping.
  * [WindowShield] keeps it blocked in split screens and pop-up windows: it looks at every visible
- * app window, not just the focused one (issue #3: a block screen pushed aside in a pop-up).
+ * app window, not just the focused one (issue #3: a block screen pushed aside in a pop-up), and
+ * [WindowCover] lays an overlay exactly over a blocked app's pop-up / split window, which on
+ * Samsung floats above the block screen and Home.
  *
  * It also performs *in-app feature* blocking: while a supported app is foreground, it scans
  * the visible node tree (throttled) for signals of a blocked feature — e.g. Instagram Reels
@@ -87,6 +92,8 @@ class AppBlockAccessibilityService : AccessibilityService() {
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // A window appeared, moved, was resized or took focus: split screens and pop-ups.
             scheduleWindowCheck()
+            // A covered pop-up moved, or a blocked one came back: the cover follows at once.
+            if (shield.shielded != null || cover.isShowing) scheduleCoverRefresh()
             return
         }
         val pkg = event.packageName?.toString() ?: return
@@ -142,6 +149,11 @@ class AppBlockAccessibilityService : AccessibilityService() {
             }
             // The lookup took a moment: make sure the user is still in that app, not back Home.
             if (activeAppPackage() != pkg) { gate.forget(pkg); return@launch }
+            if (isFloating(pkg)) {
+                // Opened in a pop-up / split window: cover just that window, the rest stays usable.
+                withContext(Dispatchers.Main) { coverWindows(pkg, decision) }
+                return@launch
+            }
             if (!passLoopGuard(pkg, confirmed)) return@launch
             showBlockScreen(pkg, decision)
         }
@@ -181,28 +193,79 @@ class AppBlockAccessibilityService : AccessibilityService() {
         handler.postDelayed(windowCheck, delayMs)
     }
 
+    private val cover by lazy { WindowCover(this, ::closeCoveredWindow, ::openPauseScreen) }
+    /** The last blocking decision per covered app: what the cover offers (pause screen or not). */
+    private val coverDecisions = HashMap<String, AccessDecision>()
+    private var coverRefreshPending = false
+    private val coverRefresh = Runnable {
+        coverRefreshPending = false
+        refreshCover()
+    }
+
+    /** Follow window changes with the cover quickly, but at most every [COVER_REFRESH_MS]. */
+    private fun scheduleCoverRefresh() {
+        if (coverRefreshPending) return
+        coverRefreshPending = true
+        handler.postDelayed(coverRefresh, COVER_REFRESH_MS)
+    }
+
+    private fun refreshCover() {
+        shield.coverNow(appWindows(), ::isCritical)
+        applyCover()
+    }
+
+    /** Lay the overlay over what [WindowShield.cover] says, or take it away. */
+    private fun applyCover() {
+        val pkg = shield.shielded
+        val boxes = shield.cover
+        if (pkg == null || boxes.isEmpty()) {
+            cover.hide()
+            return
+        }
+        val pause = coverDecisions[pkg] is AccessDecision.Pause
+        cover.show(pkg, boxes, AppsHelper.labelFor(this, pkg), pause)
+    }
+
+    /** [pkg] is blocked and on screen only in pop-up / split windows: cover them. */
+    private fun coverWindows(pkg: String, decision: AccessDecision) {
+        val firstTime = shield.shielded != pkg
+        coverDecisions.keys.retainAll(setOf(pkg))
+        coverDecisions[pkg] = decision
+        shield.shield(pkg, SystemClock.uptimeMillis())
+        // The gate decides once per app: when the pop-up comes back later, decide again.
+        gate.forget(pkg)
+        if (firstTime) StatsRecorder.get(this).recordAppBlocked(pkg)
+        refreshCover()
+        scheduleWindowCheck()
+    }
+
+    /** True if [pkg] is on screen, but only in pop-up / split windows (none full screen). */
+    private fun isFloating(pkg: String): Boolean {
+        val mine = appWindows().filter { it.pkg == pkg && !it.pip && it.area >= WindowShield.MIN_AREA }
+        return mine.isNotEmpty() && mine.none { it.coversScreen }
+    }
+
     private fun checkWindows() {
         val now = SystemClock.uptimeMillis()
         val step = shield.assess(appWindows(), packageName, ::isCritical, now)
-        if (step != WindowShield.Step.None && Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "window step $step")
+        applyCover()
+        if (step != WindowShield.Step.None && Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "window step $step cover ${shield.cover}")
         when (step) {
             WindowShield.Step.None -> Unit
             is WindowShield.Step.Later -> scheduleWindowCheck((step.atMs - now).coerceAtLeast(50L))
-            is WindowShield.Step.CheckSide -> enforce(step.pkg, Remedy.BLOCK_SCREEN)
+            is WindowShield.Step.CheckSide -> enforce(step.pkg, Remedy.CHECK)
             is WindowShield.Step.ShowBlockScreen -> enforce(step.pkg, Remedy.BLOCK_SCREEN)
             is WindowShield.Step.GoHome -> enforce(step.pkg, Remedy.HOME)
-            is WindowShield.Step.PressWindowButton -> enforce(step.pkg, Remedy.WINDOW_BUTTON)
-            is WindowShield.Step.Back -> enforce(step.pkg, Remedy.BACK)
-            is WindowShield.Step.GaveUp -> BlockLoopAlert.notifyWindowStuck(this, step.pkg)
         }
     }
 
-    private enum class Remedy { BLOCK_SCREEN, HOME, WINDOW_BUTTON, BACK }
+    private enum class Remedy { CHECK, BLOCK_SCREEN, HOME }
 
     /**
      * [pkg] is visible somewhere without the block screen covering it. Ask again (a grant or the
-     * end of a schedule lets it through), then do [remedy]: show the block screen, leave to the
-     * home screen, press its pop-up window's Maximize / Close button, or Back.
+     * end of a schedule lets it through), then do [remedy]: cover its pop-up / split windows
+     * ([Remedy.CHECK]; full screen it gets the block screen), show the block screen, or leave to
+     * the home screen.
      */
     private fun enforce(pkg: String, remedy: Remedy) {
         scope.launch {
@@ -210,13 +273,13 @@ class AppBlockAccessibilityService : AccessibilityService() {
             withContext(Dispatchers.Main) {
                 if (decision is AccessDecision.Allow) {
                     shield.allowed(pkg, SystemClock.uptimeMillis())
+                    coverDecisions.remove(pkg)
+                    applyCover()
                     return@withContext
                 }
-                // Nothing to press: no loop-guard attempt used up, go on with the next step.
-                val button = if (remedy == Remedy.WINDOW_BUTTON) findWindowButton(pkg) else null
-                if (remedy == Remedy.WINDOW_BUTTON && button == null) {
-                    shield.noWindowButton(pkg)
-                    scheduleWindowCheck(50L)
+                if (remedy == Remedy.CHECK && isFloating(pkg)) {
+                    // No activity is started, so no loop guard: the cover just stays.
+                    coverWindows(pkg, decision)
                     return@withContext
                 }
                 // Own key: if a window can't be got rid of, this pauses only the window guard.
@@ -228,18 +291,7 @@ class AppBlockAccessibilityService : AccessibilityService() {
                         performGlobalAction(GLOBAL_ACTION_HOME)
                         scheduleWindowCheck(REMEDY_SETTLE_MS)
                     }
-                    Remedy.WINDOW_BUTTON -> {
-                        val clicked = button?.target?.click() == true
-                        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "pressed ${button?.control} (${button?.label}) for $pkg: $clicked")
-                        if (!clicked) shield.noWindowButton(pkg)
-                        scheduleWindowCheck(if (clicked) REMEDY_SETTLE_MS else 50L)
-                    }
-                    Remedy.BACK -> {
-                        // Only while the pop-up has focus (WindowShield checks), so Back goes to it.
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                        scheduleWindowCheck(REMEDY_SETTLE_MS)
-                    }
-                    Remedy.BLOCK_SCREEN ->
+                    Remedy.CHECK, Remedy.BLOCK_SCREEN ->
                         if (SystemClock.uptimeMillis() - lastBlockScreenAt < BLOCK_SCREEN_STARTING_MS) {
                             // A block screen was just launched and may not be on screen yet: look again.
                             scheduleWindowCheck(BLOCK_SCREEN_STARTING_MS)
@@ -252,7 +304,32 @@ class AppBlockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * The Maximize / Close / Minimize button of [pkg]'s pop-up window, searched in its own
+     * The cover's "Close window": press the covered pop-up's own Close (or Minimize / Maximize)
+     * button. Without one (a split half, an unknown caption) open Recents, where it can be
+     * swiped away; the cover stays until it is gone.
+     */
+    private fun closeCoveredWindow(pkg: String) {
+        val hit = findWindowButton(pkg)
+        val clicked = hit?.target?.click() == true
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "close: pressed ${hit?.control} (${hit?.label}) for $pkg: $clicked")
+        if (clicked && hit?.control == WindowControls.Control.MENU) {
+            // Desktop mode: the handle only opened the caption menu; press the real button now.
+            handler.postDelayed({ findWindowButton(pkg)?.takeIf { it.control != WindowControls.Control.MENU }?.target?.click() }, MENU_OPEN_MS)
+        } else if (!clicked) {
+            Toast.makeText(this, "Swipe ${AppsHelper.labelFor(this, pkg)} away to close it.", Toast.LENGTH_LONG).show()
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+        }
+        scheduleWindowCheck(REMEDY_SETTLE_MS)
+    }
+
+    /** The cover's "Take a pause first": the full pause screen; a grant there lets the window go. */
+    private fun openPauseScreen(pkg: String) {
+        val decision = coverDecisions[pkg] ?: return
+        showBlockScreen(pkg, decision)
+    }
+
+    /**
+     * The Close / Minimize / Maximize button of [pkg]'s pop-up window, searched in its own
      * window and in System UI's caption windows (see [WindowControls]). Null if there's none.
      */
     private fun findWindowButton(pkg: String): WindowControls.Hit? = runCatching {
@@ -266,11 +343,11 @@ class AppBlockAccessibilityService : AccessibilityService() {
         all[targetIndex].getBoundsInScreen(r)
         val box = WindowControls.Box(r.left, r.top, r.right, r.bottom)
         // The app's own window and the System UI / Samsung caption windows right above it —
-        // never other apps, never another pop-up's caption.
+        // never other apps, never another pop-up's caption (Warden+'s cover stops the search too).
         val roots = (listOf(targetIndex) + WindowControls.decorationsOf(targetIndex, owners))
             .mapNotNull { i -> rootsByWindow[i]?.let { A11yControl(it) } }
         val strip = (CAPTION_STRIP_DP * resources.displayMetrics.density).toInt()
-        val hit = WindowControls.find(roots, box, strip)
+        val hit = WindowControls.find(roots, box, strip, WindowControls.CLOSE_FIRST)
         if (Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(TAG, "window button for $pkg at $box: ${hit?.control} ${hit?.label}; windows=" +
                 all.joinToString { w ->
@@ -295,6 +372,7 @@ class AppBlockAccessibilityService : AccessibilityService() {
                 coversScreen = WindowShield.covers(r.width(), r.height(), sw, sh),
                 area = WindowShield.area(r.width(), r.height(), sw, sh),
                 pip = w.isInPictureInPictureMode,
+                bounds = WindowControls.Box(r.left, r.top, r.right, r.bottom),
             )
         }
     }.getOrDefault(emptyList())
@@ -411,6 +489,7 @@ class AppBlockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         WindowShield.checkRequest = null
+        cover.hide()
         settingsGuard.stop()
         browserGuard.stop()
         handler.removeCallbacksAndMessages(null)
@@ -431,8 +510,12 @@ class AppBlockAccessibilityService : AccessibilityService() {
         const val WINDOW_KEY_PREFIX = "window:"
         const val BLOCK_SCREEN_STARTING_MS = 1_500L
         const val FOCUS_LOST_SETTLE_MS = 150L
-        /** Time for a pressed window button / Back / Home to take effect before looking again. */
+        /** Time for a pressed window button / Home to take effect before looking again. */
         const val REMEDY_SETTLE_MS = 700L
+        /** How often the cover follows a moving window at most (a drag sends events nonstop). */
+        const val COVER_REFRESH_MS = 60L
+        /** Time for desktop mode's caption menu to open after its handle was pressed. */
+        const val MENU_OPEN_MS = 500L
         /** How far from a pop-up's top edge its caption buttons may sit. */
         const val CAPTION_STRIP_DP = 72f
         /** `adb shell setprop log.tag.WardenWindows DEBUG` shows what the window guard does. */

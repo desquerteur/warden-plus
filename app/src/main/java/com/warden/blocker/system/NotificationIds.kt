@@ -24,7 +24,7 @@ object NotificationIds {
     const val SETTINGS_GUARD = 1010
     /** The clock or time zone was changed by hand (Settings guard). */
     const val CLOCK_CHANGED = 1011
-    /** A blocked app's pop-up window couldn't be closed (window guard, issue #3). */
+    /** Retired in 0.4.4 ("close its pop-up window": the window cover never gives up). Kept reserved. */
     const val WINDOW_STUCK = 1020
     /** "Warden+ x.y.z is available". */
     const val UPDATE = 4201

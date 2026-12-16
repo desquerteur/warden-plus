@@ -44,11 +44,12 @@ class WindowShieldTest {
         assertEquals(Step.ShowBlockScreen(untis), shield.at(1_000, full(untis), popup(chrome, active = true)))
     }
 
-    @Test fun blockedPopUpOverTheHomeScreenGetsItsWindowButtonPressedFirst() {
+    @Test fun blockedPopUpOverTheHomeScreenIsCovered() {
         val shield = WindowShield()
         shield.shield(untis)
-        // A pop-up isn't covered by the block screen on Samsung: maximize / close it first.
-        assertEquals(Step.PressWindowButton(untis), shield.at(1_000, full(launcher, active = true), popup(untis)))
+        // A pop-up isn't covered by the block screen on Samsung: Warden+'s overlay covers it.
+        shield.at(1_000, full(launcher, active = true), popup(untis))
+        assertEquals(1, shield.cover.size)
     }
 
     @Test fun blockScreenCoveringTheAppIsLeftAlone() {
@@ -172,9 +173,10 @@ class WindowShieldTest {
     @Test fun blockedSideAppBecomesShielded() {
         val shield = WindowShield(sideSettleMs = 0)
         assertEquals(Step.CheckSide(untis), shield.at(1_000, half(chrome, active = true), half(untis)))
-        shield.shield(untis) // the service found it blocked and showed the block screen
-        // Still in its split half beside Chrome: the floating-window steps take over.
-        assertEquals(Step.PressWindowButton(untis), shield.at(2_000, half(chrome, active = true), half(untis)))
+        shield.shield(untis, 1_000) // the service found it blocked
+        // Still in its split half beside Chrome: only that half is covered, Chrome stays usable.
+        shield.at(2_000, half(chrome, active = true), half(untis))
+        assertEquals(1, shield.cover.size)
     }
 
     @Test fun focusedWindowIsLeftToTheForegroundGate() {

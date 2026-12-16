@@ -52,7 +52,10 @@ object WindowControls {
     data class Hit(val control: Control, val target: ControlNode, val label: String)
 
     /** Preferred order: full screen (the block screen covers it, the app keeps its state), then away. */
-    private val PRIORITY = listOf(Control.MAXIMIZE, Control.CLOSE, Control.MINIMIZE, Control.MENU)
+    val PRIORITY = listOf(Control.MAXIMIZE, Control.CLOSE, Control.MINIMIZE, Control.MENU)
+
+    /** The user asked to close the window (the cover's button): away first, full screen last. */
+    val CLOSE_FIRST = listOf(Control.CLOSE, Control.MINIMIZE, Control.MAXIMIZE, Control.MENU)
 
     /** Enough for any real caption bar; a whole app's tree is never walked to the end. */
     const val MAX_NODES = 600
@@ -63,7 +66,7 @@ object WindowControls {
      * of System UI / caption windows), or null. [stripPx]: how far above and below the window's
      * top edge a control may sit (caption bars are about 32–56 dp high).
      */
-    fun find(roots: List<ControlNode>, window: Box, stripPx: Int): Hit? {
+    fun find(roots: List<ControlNode>, window: Box, stripPx: Int, priority: List<Control> = PRIORITY): Hit? {
         val found = HashMap<Control, Hit>()
         var budget = MAX_NODES
         fun walk(node: ControlNode, clickableParent: ControlNode?, depth: Int) {
@@ -81,7 +84,7 @@ object WindowControls {
             }
         }
         for (root in roots) walk(root, null, 0)
-        return PRIORITY.firstNotNullOfOrNull { found[it] }
+        return priority.firstNotNullOfOrNull { found[it] }
     }
 
     /**

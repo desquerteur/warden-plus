@@ -1,5 +1,7 @@
 package com.warden.blocker.accessibility
 
+import com.warden.blocker.accessibility.WindowControls.Box
+
 /**
  * Keeps a blocked app blocked when it is on screen in a split screen or a pop-up (freeform)
  * window — not only when it is the one focused, full-screen app.
@@ -12,29 +14,29 @@ package com.warden.blocker.accessibility
  *
  * It looks at a snapshot of all visible application windows (after window changes have settled)
  * and answers with one [Step]:
- *  1. A *shielded* app (its block screen was shown) is still visible → the block screen is not
- *     covering it: go Home if the block screen is up next to it, else show the block screen again.
- *     After [maxQuietAttempts] tries it only acts again when the user reaches for the app (its
- *     window becomes active) — so a window that cannot be closed never makes the screen flicker.
+ *  1. A *shielded* app (found blocked) is visible full screen → the block screen is not covering
+ *     it: go Home if the block screen is up next to it, else show the block screen again. After
+ *     [maxQuietAttempts] tries it only acts again when the user reaches for the app (its window
+ *     becomes active) — so a window that cannot be covered never makes the screen flicker.
  *     Once the app and the block screen are both gone (user went Home), it stays shielded for
  *     [lingerMs]: if it shows up again in that time without a block screen — an event the
  *     [ForegroundGate] never got, a hanging app — the block screen comes back.
- *  2. Another app is visible in a split / pop-up arrangement without being the focused window →
- *     ask whether it is blocked ([Step.CheckSide]), once it has been visible for [sideSettleMs].
- *
- * A shielded app in a *floating* window (pop-up, split half) gets more than Home and the block
- * screen, because on Samsung phones a pop-up floats above both (issue #3, second report): a
- * ladder of [Remedy]s, one step at a time, each only after the last one had [remedyGapMs] to
- * work, as long as the window is still there — press the window's own Maximize / Close /
- * Minimize button ([WindowControls]), Back (only while that window has focus), Home, the block
- * screen. When none of it helps, [Step.GaveUp] once (the service tells the user), then quiet
- * until the user reaches for the window again.
+ *  2. A shielded app in a *floating* window (pop-up, split half) is [cover]ed: the service lays
+ *     its accessibility overlay exactly over that window. On Samsung a pop-up floats above the
+ *     full-screen block screen and above Home (issue #3, second and third report: the old ladder
+ *     of window buttons, Back, Home and block screen ran out and gave up). The overlay lies
+ *     above every app window, follows the window when it moves ([coverNow]) and leaves every
+ *     other app usable. It never gives up; every [coverRecheckMs] it asks again whether the app
+ *     is still blocked ([Step.CheckSide]), so a grant, the end of a schedule or switching
+ *     blocking off lets it go.
+ *  3. Another app is visible in a split / pop-up arrangement without being the focused window →
+ *     ask whether it is blocked ([Step.CheckSide]) once it has been visible for [sideSettleMs].
  *
  * Never acts on home screens, Warden+ itself or other critical apps, on picture-in-picture, or on
- * small windows (toasts, popup menus). Plain full-screen use — a widget on the home screen, the
- * Discover page, an app switch still animating — never needs it: then no app window is split.
- * Every step is decided again by the access controller (a grant or the end of a schedule lets
- * the app through) and passes the loop guard in the service.
+ * small windows (toasts, popup menus, a minimised pop-up's bubble). Plain full-screen use — a
+ * widget on the home screen, the Discover page, an app switch still animating — never needs it:
+ * then no app window is split. Every step is decided again by the access controller (a grant or
+ * the end of a schedule lets the app through); block screens pass the loop guard in the service.
  *
  * Pure logic with an injected clock (`now`) so it is unit-tested without Android.
  */
@@ -43,13 +45,8 @@ class WindowShield(
     private val sideRecheckMs: Long = SIDE_RECHECK_MS,
     private val maxQuietAttempts: Int = MAX_QUIET_ATTEMPTS,
     private val lingerMs: Long = LINGER_MS,
-    private val remedyGapMs: Long = REMEDY_GAP_MS,
-    private val startingMs: Long = STARTING_MS,
-    private val retryMs: Long = RETRY_MS,
+    private val coverRecheckMs: Long = COVER_RECHECK_MS,
 ) {
-
-    /** What is tried against a blocked app's floating window, in this order. */
-    enum class Remedy { WINDOW_BUTTON, BACK, HOME, BLOCK_SCREEN }
 
     /** One visible application window, as the accessibility service sees it. */
     data class AppWindow(
@@ -61,6 +58,8 @@ class WindowShield(
         /** Share of the screen it takes, 0..1. */
         val area: Float = if (coversScreen) 1f else 0.5f,
         val pip: Boolean = false,
+        /** Where it is on the screen, in pixels; null if Android didn't say. */
+        val bounds: Box? = null,
     )
 
     sealed interface Step {
@@ -69,58 +68,37 @@ class WindowShield(
         data class ShowBlockScreen(val pkg: String) : Step
         /** The block screen is up, but [pkg] is still visible beside or over it: go Home. */
         data class GoHome(val pkg: String) : Step
-        /** [pkg] is blocked and floats in a pop-up / split window: press its window button. */
-        data class PressWindowButton(val pkg: String) : Step
-        /** [pkg] is blocked and its floating window has focus: Back. */
-        data class Back(val pkg: String) : Step
-        /** Nothing got rid of [pkg]'s floating window: tell the user (once). */
-        data class GaveUp(val pkg: String) : Step
-        /** [pkg] is visible in a split / pop-up window without focus: is it blocked? */
+        /** Is [pkg] blocked? It is visible in a split / pop-up window (or covered there). */
         data class CheckSide(val pkg: String) : Step
         /** Something may need a look once it has settled: assess again at [atMs]. */
         data class Later(val atMs: Long) : Step
     }
 
-    /** The app whose block screen was shown last, while it may still be around. */
+    /** The app found blocked last, while it may still be around. */
     var shielded: String? = null
         private set
+
+    /** Screen areas of [shielded]'s floating windows that the overlay must cover; empty: none. */
+    var cover: List<Box> = emptyList()
+        private set
+
     private var attempts = 0
     private var hiddenSince = 0L
-    private var shieldedAt = 0L
-    // The floating-window ladder for the shielded app.
-    private var rung = 0
-    private var lastRemedyAt = 0L
-    private var noButton = false
-    private var gaveUp = false
+    /** When [shielded] was last found blocked (or asked about). */
+    private var decidedAt = 0L
     private val firstSeen = HashMap<String, Long>()
     private val allowedAt = HashMap<String, Long>()
 
-    /** The block screen was shown for [pkg] (or Home pressed against it) at [now]. */
+    /** [pkg] was found blocked at [now] (block screen shown, Home pressed or its window covered). */
     @Synchronized
     fun shield(pkg: String, now: Long = 0L) {
         if (shielded != pkg) {
             shielded = pkg
             attempts = 0
-            resetLadder()
+            cover = emptyList()
         }
         hiddenSince = 0L
-        shieldedAt = now
-    }
-
-    /** No window button of [pkg]'s floating window was found: skip that step from now on. */
-    @Synchronized
-    fun noWindowButton(pkg: String) {
-        if (shielded == pkg) {
-            noButton = true
-            lastRemedyAt = 0L // nothing was done: go on with the next step right away
-        }
-    }
-
-    private fun resetLadder() {
-        rung = 0
-        lastRemedyAt = 0L
-        noButton = false
-        gaveUp = false
+        decidedAt = now
     }
 
     /** [pkg] may be used right now (no block, a grant, schedule over): stop guarding it. */
@@ -129,15 +107,25 @@ class WindowShield(
         if (shielded == pkg) {
             shielded = null
             attempts = 0
-            resetLadder()
+            cover = emptyList()
         }
         allowedAt[pkg] = now
     }
 
+    /**
+     * Just the [cover], right now — for every window change, so the overlay follows a dragged or
+     * restored pop-up at once instead of after the settle time. Changes nothing else.
+     */
+    @Synchronized
+    fun coverNow(windows: List<AppWindow>, isCritical: (String) -> Boolean): List<Box> {
+        val pkg = shielded
+        cover = if (pkg == null || isCritical(pkg)) emptyList() else floatingBoxes(shownOf(windows), pkg)
+        return cover
+    }
+
     @Synchronized
     fun assess(windows: List<AppWindow>, ownPkg: String, isCritical: (String) -> Boolean, now: Long): Step {
-        // Picture-in-picture and tiny windows (toasts, popup menus) are left alone.
-        val shown = windows.filter { !it.pip && it.area >= MIN_AREA }
+        val shown = shownOf(windows)
         val visible = shown.mapTo(HashSet()) { it.pkg }
         // Apps that left the screen start from scratch when they come back.
         firstSeen.keys.retainAll(visible)
@@ -148,6 +136,12 @@ class WindowShield(
         return sideStep(shown, ownPkg, isCritical, now)
     }
 
+    /** Picture-in-picture and tiny windows (toasts, popup menus, bubbles) are left alone. */
+    private fun shownOf(windows: List<AppWindow>) = windows.filter { !it.pip && it.area >= MIN_AREA }
+
+    private fun floatingBoxes(shown: List<AppWindow>, pkg: String): List<Box> =
+        shown.filter { it.pkg == pkg && !it.coversScreen }.map { it.bounds ?: WHOLE_SCREEN }
+
     private fun shieldStep(
         shown: List<AppWindow>,
         visible: Set<String>,
@@ -155,14 +149,15 @@ class WindowShield(
         isCritical: (String) -> Boolean,
         now: Long,
     ): Step? {
-        val pkg = shielded ?: return null
+        val pkg = shielded ?: run { cover = emptyList(); return null }
         if (isCritical(pkg)) {
             shielded = null
+            cover = emptyList()
             return null
         }
+        cover = floatingBoxes(shown, pkg)
         if (pkg !in visible) {
             attempts = 0
-            resetLadder()
             if (ownPkg in visible) {
                 hiddenSince = 0L // hidden behind the block screen: as it should be
             } else if (hiddenSince == 0L) {
@@ -174,43 +169,17 @@ class WindowShield(
             return null
         }
         hiddenSince = 0L
-        val reachedFor = shown.any { it.pkg == pkg && it.active }
-        val ownVisible = ownPkg in visible
-        // A pop-up / split window: the block screen and Home may not cover it (Samsung).
         if (shown.none { it.pkg == pkg && it.coversScreen }) {
-            return floatingStep(pkg, reachedFor, ownVisible, now)
+            // Only floating windows: they are covered. Ask again now and then whether it still is blocked.
+            val due = decidedAt + coverRecheckMs
+            if (now < due) return Step.Later(due)
+            decidedAt = now // asked; until the answer comes, don't ask again
+            return Step.CheckSide(pkg)
         }
-        resetLadder()
+        val reachedFor = shown.any { it.pkg == pkg && it.active }
         if (attempts >= maxQuietAttempts && !reachedFor) return Step.None
         attempts++
-        return if (ownVisible) Step.GoHome(pkg) else Step.ShowBlockScreen(pkg)
-    }
-
-    /** One more step of the ladder against [pkg]'s floating window (see the class comment). */
-    private fun floatingStep(pkg: String, reachedFor: Boolean, ownVisible: Boolean, now: Long): Step {
-        // A block screen just launched (or Home just pressed) may still cover it: wait for that.
-        if (shieldedAt > 0L && now < shieldedAt + startingMs) return Step.Later(shieldedAt + startingMs)
-        if (lastRemedyAt > 0L && now < lastRemedyAt + remedyGapMs) return Step.Later(lastRemedyAt + remedyGapMs)
-        if (gaveUp) {
-            if (!reachedFor) return Step.None
-            // The user went for it again: start over, but not more often than every [retryMs].
-            if (now < lastRemedyAt + retryMs) return Step.Later(lastRemedyAt + retryMs)
-            resetLadder()
-        }
-        while (rung < LADDER.size) {
-            val remedy = LADDER[rung++]
-            val step = when (remedy) {
-                Remedy.WINDOW_BUTTON -> if (noButton) null else Step.PressWindowButton(pkg)
-                Remedy.BACK -> if (reachedFor) Step.Back(pkg) else null
-                Remedy.HOME -> Step.GoHome(pkg)
-                Remedy.BLOCK_SCREEN -> if (ownVisible) null else Step.ShowBlockScreen(pkg)
-            } ?: continue
-            lastRemedyAt = now
-            return step
-        }
-        gaveUp = true
-        lastRemedyAt = now
-        return Step.GaveUp(pkg)
+        return if (ownPkg in visible) Step.GoHome(pkg) else Step.ShowBlockScreen(pkg)
     }
 
     private fun sideStep(shown: List<AppWindow>, ownPkg: String, isCritical: (String) -> Boolean, now: Long): Step {
@@ -242,17 +211,10 @@ class WindowShield(
         const val SIDE_RECHECK_MS = 5_000L
         const val MAX_QUIET_ATTEMPTS = 2
         const val LINGER_MS = 60_000L
-        const val REMEDY_GAP_MS = 700L
-        const val STARTING_MS = 1_200L
-        const val RETRY_MS = 15_000L
+        const val COVER_RECHECK_MS = 5_000L
 
-        /**
-         * The window button twice (the first press may only open Samsung's / desktop mode's
-         * caption menu), Back twice (an app may first close a screen of its own), Home, block screen.
-         */
-        val LADDER = listOf(
-            Remedy.WINDOW_BUTTON, Remedy.WINDOW_BUTTON, Remedy.BACK, Remedy.BACK, Remedy.HOME, Remedy.BLOCK_SCREEN,
-        )
+        /** A window whose bounds Android didn't report: cover the whole screen to be safe. */
+        val WHOLE_SCREEN = Box(0, 0, 0, 0)
 
         /** Windows smaller than this share of the screen are toasts and menus, not an app in use. */
         const val MIN_AREA = 0.08f

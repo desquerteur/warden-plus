@@ -158,6 +158,11 @@ class InterceptActivity : ComponentActivity() {
     private fun grantAndEnter(item: BlockedItem, minutes: Int) {
         lifecycleScope.launch {
             wardenContainer.repository.grantAccess(item, minutes)
+            if (item.type == BlockType.APP) {
+                // Its pop-up window may be covered (WindowCover): uncover it now, not at the next re-check.
+                WindowShield.shared.allowed(item.value, SystemClock.uptimeMillis())
+                WindowShield.requestCheck()
+            }
             finish() // return to the app that is waiting behind us; the grant lets it through
         }
     }

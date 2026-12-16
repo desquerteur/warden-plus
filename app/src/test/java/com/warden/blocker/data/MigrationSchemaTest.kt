@@ -7,9 +7,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Checks MIGRATION_2_3 against the schemas Room exported (app/schemas): every column v3 adds
- * is added by exactly one ALTER TABLE with the same type, nullability and default, and nothing
- * else changes — so a v2 database opens as a valid v3 one and keeps all its rows. (The full
+ * Checks the migrations against the schemas Room exported (app/schemas): every column a version
+ * adds is added by exactly one ALTER TABLE with the same type, nullability and default, and nothing
+ * else changes — so an older database opens as a valid newer one and keeps all its rows. (The full
  * on-device check is androidTest/MigrationTest, which needs a phone or emulator.)
  */
 class MigrationSchemaTest {
@@ -37,24 +37,34 @@ class MigrationSchemaTest {
 
     private val alter = Regex("""ALTER TABLE (\w+) ADD COLUMN (\w+) (\w+)( NOT NULL)?(?: DEFAULT (\S+))?""")
 
-    @Test fun migration2to3AddsExactlyTheNewColumns() {
-        val v2 = schema(2)
-        val v3 = schema(3)
-        assertEquals("no table added or removed", v2.keys, v3.keys)
+    /** [ignoreDefaults]: Room exports no default for a Kotlin default value; SQLite needs one for NOT NULL. */
+    private fun addsExactlyTheNewColumns(from: Int, to: Int, statements: List<String>, ignoreDefaults: Boolean = false) {
+        val old = schema(from)
+        val new = schema(to)
+        assertEquals("no table added or removed", old.keys, new.keys)
 
-        val expected = v3.flatMap { (table, cols) ->
-            cols.filterKeys { it !in v2.getValue(table) }.map { (name, col) -> Triple(table, name, col) }
+        val expected = new.flatMap { (table, cols) ->
+            cols.filterKeys { it !in old.getValue(table) }.map { (name, col) -> Triple(table, name, col) }
         }.toSet()
-        val migrated = WardenDatabase.MIGRATION_2_3_SQL.map { sql ->
+        val migrated = statements.map { sql ->
             val m = alter.matchEntire(sql) ?: error("Unexpected statement: $sql")
             val (table, name, type, notNull, default) = m.destructured
-            Triple(table, name, Column(type, notNull.isNotEmpty(), default.ifEmpty { null }?.trim('\'')))
+            Triple(table, name, Column(type, notNull.isNotEmpty(), default.ifEmpty { null }?.trim('\'')?.takeIf { !ignoreDefaults }))
         }.toSet()
         assertEquals(expected, migrated)
-        assertEquals("one statement per column", WardenDatabase.MIGRATION_2_3_SQL.size, migrated.size)
+        assertEquals("one statement per column", statements.size, migrated.size)
 
         // Existing columns are untouched.
-        v2.forEach { (table, cols) -> cols.forEach { (name, col) -> assertEquals("$table.$name", col, v3.getValue(table)[name]) } }
+        old.forEach { (table, cols) -> cols.forEach { (name, col) -> assertEquals("$table.$name", col, new.getValue(table)[name]) } }
+    }
+
+    @Test fun migration2to3AddsExactlyTheNewColumns() = addsExactlyTheNewColumns(2, 3, WardenDatabase.MIGRATION_2_3_SQL)
+
+    @Test fun migration3to4AddsExactlyTheNewColumn() =
+        addsExactlyTheNewColumns(3, 4, WardenDatabase.MIGRATION_3_4_SQL, ignoreDefaults = true)
+
+    @Test fun existingEntriesStayOnlyWhenSwitchedOn() {
+        assertTrue(WardenDatabase.MIGRATION_3_4_SQL.single().endsWith("alwaysBlocked INTEGER NOT NULL DEFAULT 0"))
     }
 
     @Test fun newColumnsAreOptionalSoOldRowsStayValid() {

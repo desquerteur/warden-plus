@@ -23,6 +23,9 @@ line under each title, and nothing that shouts. Building blocks live in
    / `StatusIcon` instead of ✓/✗ characters.
 5. **Narrow screens** – rows of buttons or chips use `FlowRow`; nothing may be cut off at
    320 dp. Pickers (clock, calendar) stay as they are.
+6. **One choice, one look** – "Only when switched on" / "Always blocked" is always
+   `WhenBlockedChoice` (two `FilterChip`s and one muted line saying what it means); in a list
+   entry it is just "· always" in the second line.
 
 ## Motion
 

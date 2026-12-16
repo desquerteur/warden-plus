@@ -18,7 +18,7 @@ class Converters {
 
 @Database(
     entities = [BlockedItem::class, Schedule::class, AccessGrant::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -72,6 +72,20 @@ abstract class WardenDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 → v4: "Only when switched on" / "Always blocked" per entry. 0 = only when switched on,
+         * which is how every existing entry worked before.
+         */
+        val MIGRATION_3_4_SQL = listOf(
+            "ALTER TABLE blocked_items ADD COLUMN alwaysBlocked INTEGER NOT NULL DEFAULT 0",
+        )
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_3_4_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         fun get(context: Context): WardenDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -79,7 +93,7 @@ abstract class WardenDatabase : RoomDatabase() {
                     WardenDatabase::class.java,
                     "warden.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     // Only wipe on a downgrade (dev rollback); real upgrades migrate cleanly.
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

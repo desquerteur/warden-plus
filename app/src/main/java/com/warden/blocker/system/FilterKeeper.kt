@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.warden.blocker.MainActivity
 import com.warden.blocker.WardenApp
+import com.warden.blocker.block.AlwaysBlock
 import com.warden.blocker.block.BlockStateClock
 import com.warden.blocker.block.ScheduleEvaluator
 import com.warden.blocker.time.TrustedClock
@@ -21,7 +22,10 @@ import com.warden.blocker.wardenContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -38,6 +42,8 @@ object FilterKeeper {
 
     /** Wake a few seconds after the window opened, so it's surely "active" then. */
     private const val ALARM_MARGIN_MS = 5_000L
+    private const val ITEMS_SETTLE_MS = 300L
+    private const val STOP_RECHECK_MS = 2_000L
 
     @Volatile private var started = false
 
@@ -52,6 +58,14 @@ object FilterKeeper {
                 c.settings.alwaysOn.unit(),
                 c.repository.schedules.unit(),
             ).collect { runCatching { scheduleNext(app) }.onFailure { Log.e(TAG, "Couldn't plan the next check", it) } }
+        }
+        // With the main switch off, "Always blocked" websites alone decide whether the filter runs.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            c.repository.items.map { AlwaysBlock.needsFilter(it, TrustedClock.now()) }.distinctUntilChanged()
+                .collectLatest { needed ->
+                    delay(ITEMS_SETTLE_MS)
+                    runCatching { if (needed) ensureRunning(app, notifyOnFailure = false) else stopIfUnneeded(app) }
+                }
         }
     }
 
@@ -69,6 +83,20 @@ object FilterKeeper {
                 Log.e(TAG, "Couldn't start the filter in the background", it)
                 if (notifyOnFailure) notifyPaused(context)
             }
+    }
+
+    /**
+     * Stops the filter when nothing needs it any more: the last "Always blocked" website was
+     * removed, weakened or is over while the main switch is off. Looks twice, because switching
+     * on starts the filter a moment before the switch is saved. Android's "Always-on VPN" is left
+     * alone: it would only restart the filter (and may cut the network until then).
+     */
+    suspend fun stopIfUnneeded(context: Context) {
+        val c = context.wardenContainer
+        if (!WardenVpnService.running || WardenVpnService.alwaysOnState.value == true) return
+        if (c.blockEngine.filterShouldRun()) return
+        delay(STOP_RECHECK_MS)
+        if (!c.blockEngine.filterShouldRun()) VpnController.stop(context)
     }
 
     /** Sets (or clears) the alarm for the next schedule start. */
@@ -97,18 +125,21 @@ object FilterKeeper {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun notifyPaused(context: Context) {
+    private suspend fun notifyPaused(context: Context) {
+        // Main switch off: only "Always blocked" websites need the filter; the tap must not switch blocking on.
+        val on = context.wardenContainer.settings.masterEnabled.first()
+        val why = if (on) "A schedule started" else "Some websites are always blocked"
         val pi = PendingIntent.getActivity(
-            context, NotificationIds.FILTER_PAUSED, MainActivity.requestIntent(context, enableBlocking = true),
+            context, NotificationIds.FILTER_PAUSED, MainActivity.requestIntent(context, enableBlocking = on, restoreFilter = !on),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, WardenApp.ALERTS_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle("Website blocking is paused")
-            .setContentText("A schedule started, but Android didn't let the filter start. Tap to turn it on.")
+            .setContentText("$why, but Android didn't let the filter start. Tap to turn it on.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "A schedule started, but Android didn't let Warden+ start its website filter in the " +
+                    "$why, but Android didn't let Warden+ start its website filter in the " +
                         "background. Tap to turn it on. Tip: Block protection › Battery: never put to sleep.",
                 ),
             )

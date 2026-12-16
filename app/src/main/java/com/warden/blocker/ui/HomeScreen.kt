@@ -55,6 +55,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.warden.blocker.R
+import com.warden.blocker.block.AlwaysBlock
 import com.warden.blocker.data.BlockType
 import com.warden.blocker.data.Schedule
 import com.warden.blocker.system.AccessibilityAlert
@@ -111,17 +112,20 @@ fun HomeScreen(
     // A focus session forces blocking on even while the main switch is off.
     val focusActive = focusEndsAt > TrustedClock.now()
     val protecting = enabled || focusActive
+    // Entries set to "Always blocked" block with the switch off too; websites among them need the filter.
+    val alwaysCount = items.count { AlwaysBlock.blocksNow(it, active = false, TrustedClock.now()) }
+    val filterWanted = protecting || AlwaysBlock.needsFilter(items, TrustedClock.now())
     var showPaused by remember { mutableStateOf(false) }
-    LaunchedEffect(protecting, vpnRunning) {
+    LaunchedEffect(filterWanted, vpnRunning) {
         showPaused = false
         // Give a just-started tunnel a moment, so switching on doesn't flash the warning.
-        if (protecting && !vpnRunning) { delay(1500); showPaused = true }
+        if (filterWanted && !vpnRunning) { delay(1500); showPaused = true }
     }
     val vpnRevoked by VpnController.revoked.collectAsStateWithLifecycle()
     // Re-checked when the tunnel comes or goes, not only on resume.
     val otherVpnActive = remember(resumes, vpnRunning, vpnRevoked) { VpnController.otherVpnActive(context) }
     val otherVpn = vpnRefused || otherVpnActive
-    val problem = if (showPaused) filterProblem(protecting, vpnRunning, vpnRefused, vpnRevoked, otherVpnActive) else FilterProblem.NONE
+    val problem = if (showPaused) filterProblem(filterWanted, vpnRunning, vpnRefused, vpnRevoked, otherVpnActive) else FilterProblem.NONE
     val scroll = rememberScrollState()
     ScrollToTopOnReselect(scroll)
 
@@ -189,7 +193,7 @@ fun HomeScreen(
         }
         // Private DNS with a provider (DNS over TLS) goes past the filter: websites aren't blocked.
         val privateDns = remember(resumes) { PrivateDns.currentBypass(context) }
-        AnimatedVisibility(protecting && privateDns != null) {
+        AnimatedVisibility(filterWanted && privateDns != null) {
             WarningCard(
                 title = "Private DNS goes around the filter",
                 text = "Android's Private DNS is set to ${privateDns.orEmpty()}, so websites aren't blocked. Set it to " +
@@ -205,7 +209,7 @@ fun HomeScreen(
         AnimatedVisibility(problem == FilterProblem.PAUSED) {
             WarningCard(
                 title = "Protection paused",
-                text = "Blocking is on but the filter isn't running — your phone may have stopped it. Tap to restart.",
+                text = "The website filter should be running but isn't — your phone may have stopped it. Tap to restart.",
                 onClick = onRetryVpn,
             )
         }
@@ -226,8 +230,11 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 BlockingHeadline(enabled, alwaysOn, focusEndsAt, schedules)
-                Text(summary, style = MaterialTheme.typography.bodyMedium)
-                if (protecting) {
+                Text(
+                    if (!protecting && alwaysCount > 0) alwaysBlockedSummary(alwaysCount) else summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (protecting || alwaysCount > 0) {
                     SupportingText(
                         protectionStatus(appsOn = !needsSetup, websitesOn = vpnRunning, otherVpn = otherVpn, disconnected = vpnRevoked),
                         color = if (needsSetup || showPaused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

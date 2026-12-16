@@ -1,5 +1,6 @@
 package com.warden.blocker.data
 
+import com.warden.blocker.block.AlwaysBlock
 import com.warden.blocker.block.TimeWindows
 import com.warden.blocker.time.TrustedClock
 import kotlinx.coroutines.flow.Flow
@@ -10,11 +11,18 @@ class BlockRepository(private val dao: BlockDao) {
     val items: Flow<List<BlockedItem>> = dao.observeItems()
     val schedules: Flow<List<Schedule>> = dao.observeSchedules()
 
-    /** Domains to block right now: enabled, and inside their "from … / until …" span if set. */
-    suspend fun enabledDomains(now: Long = TrustedClock.now()): List<String> =
+    /**
+     * Domains to block right now: enabled, and inside their "from … / until …" span if set. With
+     * [active] false (main switch off, outside schedules) only the "Always blocked" ones.
+     */
+    suspend fun enabledDomains(now: Long = TrustedClock.now(), active: Boolean = true): List<String> =
         dao.enabledItemsOfType(BlockType.WEBSITE)
-            .filter { TimeWindows.inEffect(it, now) }
+            .filter { AlwaysBlock.blocksNow(it, active, now) }
             .map { it.value.lowercase().removePrefix("www.") }
+
+    /** Whether an "Always blocked" website needs the filter running, see [AlwaysBlock.needsFilter]. */
+    suspend fun alwaysSitesNeedFilter(now: Long = TrustedClock.now()): Boolean =
+        AlwaysBlock.needsFilter(dao.enabledItemsOfType(BlockType.WEBSITE), now)
 
     suspend fun enabledApps(): List<BlockedItem> = dao.enabledItemsOfType(BlockType.APP)
 
@@ -30,10 +38,11 @@ class BlockRepository(private val dao: BlockDao) {
 
     /**
      * Ids of the enabled entries with a time limit that block at [now]. Changes exactly when
-     * such an entry starts or stops blocking, so the VPN knows to rebuild its list.
+     * such an entry starts or stops blocking, so the VPN knows to rebuild its list. [active] as
+     * in [enabledDomains].
      */
-    suspend fun timedItemsInEffect(now: Long): List<Long> =
-        dao.enabledTimedItems().filter { TimeWindows.inEffect(it, now) }.map { it.id }
+    suspend fun timedItemsInEffect(now: Long, active: Boolean = true): List<Long> =
+        dao.enabledTimedItems().filter { AlwaysBlock.blocksNow(it, active, now) }.map { it.id }
 
     suspend fun websiteItem(domain: String): BlockedItem? =
         dao.itemByValue(BlockType.WEBSITE, domain)

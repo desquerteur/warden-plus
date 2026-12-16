@@ -144,13 +144,13 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
         val s = c.settings
         when (change) {
             ProtectedChange.TurnOffBlocking -> {
-                VpnController.stop(context)
                 s.setMasterEnabled(false)
+                stopFilterIfUnneeded()
             }
             ProtectedChange.EndFocus -> {
                 s.clearFocus()
                 FocusEndWorker.cancel(context)
-                if (!s.masterEnabled.first()) VpnController.stop(context)
+                stopFilterIfUnneeded()
             }
             is ProtectedChange.RemoveItem -> c.repository.item(change.itemId)?.let { c.repository.removeItem(it) }
             is ProtectedChange.UpdateItem -> if (c.repository.item(change.item.id) != null) c.repository.updateItem(change.item)
@@ -203,6 +203,11 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
                 if (p.mode == ProtectionMode.PIN) s.setProtection(ProtectionSettings(ProtectionMode.OFF, p.delayMinutes, 0L))
             }
         }
+    }
+
+    /** "Always blocked" websites keep the filter running; it lets everything else through by itself. */
+    private suspend fun stopFilterIfUnneeded() {
+        if (!c.blockEngine.filterShouldRun()) VpnController.stop(context)
     }
 
     private suspend fun toast(text: String) = withContext(Dispatchers.Main) {

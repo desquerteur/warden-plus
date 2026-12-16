@@ -2,6 +2,7 @@ package com.warden.blocker.block
 
 import com.warden.blocker.data.BlockRepository
 import com.warden.blocker.data.SettingsStore
+import com.warden.blocker.hosts.AnyMatcher
 import com.warden.blocker.hosts.DomainHashSet
 import com.warden.blocker.hosts.DomainMatcher
 import com.warden.blocker.time.TrustedClock
@@ -10,7 +11,7 @@ import java.util.Calendar
 
 /**
  * Answers "is blocking enforced right now?" from the master switch + schedules. The VPN
- * asks it for [blockedDomains]; per-app decisions go through [AccessController].
+ * asks it for the [blocklist]; per-app decisions go through [AccessController].
  */
 class BlockEngine(
     private val repo: BlockRepository,
@@ -23,6 +24,7 @@ class BlockEngine(
     /**
      * True when blocking is enforced right now. A focus session forces it on for its
      * duration; otherwise it's the master switch AND (always-on OR an active schedule).
+     * Entries set to "Always blocked" block even when this is false ([AlwaysBlock]).
      */
     suspend fun isBlockingActiveNow(now: Calendar = TrustedClock.calendar()): Boolean {
         if (settings.focusEndsAt.first() > now.timeInMillis) return true
@@ -33,34 +35,41 @@ class BlockEngine(
 
     /** See [BlockStateClock.filterShouldRun]. */
     suspend fun filterShouldRun(now: Long = TrustedClock.now()): Boolean =
-        BlockStateClock.filterShouldRun(settings.masterEnabled.first(), settings.focusEndsAt.first(), now)
+        BlockStateClock.filterShouldRun(
+            settings.masterEnabled.first(), settings.focusEndsAt.first(), now, repo.alwaysSitesNeedFilter(now),
+        )
 
-    suspend fun blockedDomains(): List<String> {
-        if (!isBlockingActiveNow()) return emptyList()
-        return manualAndDohDomains()
-    }
+    /** Whether any website is blocked right now: blocking is enforced, or one is "Always blocked". */
+    suspend fun blocksWebsitesNow(): Boolean =
+        isBlockingActiveNow() || repo.enabledDomains(active = false).isNotEmpty()
 
     /**
      * Everything the VPN should sinkhole right now: manual domains, DoH hosts and lists.
-     * Pass [active] when the caller has just evaluated [isBlockingActiveNow] itself.
+     * While blocking isn't enforced, only the "Always blocked" websites (and the DoH hosts that
+     * would get around them). Pass [active] when the caller has just evaluated
+     * [isBlockingActiveNow] itself.
      */
     suspend fun blocklist(active: Boolean? = null): DomainMatcher {
-        if (!(active ?: isBlockingActiveNow())) {
-            builtTimed = null
-            return DomainMatcher.EMPTY
-        }
-        allowOnlyWeb()?.let {
-            builtTimed = null // "Allow only" ignores the blocklist, so its time spans don't matter
-            return it
-        }
         val now = TrustedClock.now()
+        val enforced = active ?: isBlockingActiveNow()
+        val allowOnly = if (enforced) allowOnlyWeb() else null
+        if (!enforced || allowOnly != null) {
+            // "Allow only" ignores the blocklist, except for what is always blocked.
+            builtTimed = BuiltTimed(repo.timedItemsInEffect(now, active = false), null, alwaysOnly = true)
+            val always = manualAndDohDomains(now, active = false)
+            return when {
+                always.isEmpty() -> allowOnly ?: DomainMatcher.EMPTY
+                allowOnly == null -> DomainMatcher(always)
+                else -> AnyMatcher(allowOnly, DomainMatcher(always))
+            }
+        }
         val lists = listDomains()
-        builtTimed = BuiltTimed(repo.timedItemsInEffect(now), lists)
+        builtTimed = BuiltTimed(repo.timedItemsInEffect(now), lists, alwaysOnly = false)
         return DomainMatcher(manualAndDohDomains(now), lists)
     }
 
-    /** What time-limited content the last active [blocklist] contained (null = built inactive). */
-    private class BuiltTimed(val itemIds: List<Long>, val lists: DomainHashSet?)
+    /** What time-limited content the last [blocklist] contained; [alwaysOnly]: just "Always blocked" entries. */
+    private class BuiltTimed(val itemIds: List<Long>, val lists: DomainHashSet?, val alwaysOnly: Boolean)
 
     @Volatile private var builtTimed: BuiltTimed? = null
 
@@ -71,12 +80,15 @@ class BlockEngine(
      */
     suspend fun timedContentChanged(now: Long = TrustedClock.now()): Boolean {
         val built = builtTimed ?: return false
-        return built.itemIds != repo.timedItemsInEffect(now) || built.lists !== listDomains()
+        return built.itemIds != repo.timedItemsInEffect(now, active = !built.alwaysOnly) ||
+            (!built.alwaysOnly && built.lists !== listDomains())
     }
 
-    private suspend fun manualAndDohDomains(now: Long = TrustedClock.now()): List<String> {
+    /** [active] false: the "Always blocked" sites only, and nothing at all when there are none. */
+    private suspend fun manualAndDohDomains(now: Long, active: Boolean = true): List<String> {
         // Blocked sites bring their image / video domains along (issue #4), unless switched off per entry.
-        val domains = RelatedDomains.expand(repo.enabledDomains(now), settings.relatedOff.first()).toMutableList()
+        val domains = RelatedDomains.expand(repo.enabledDomains(now, active), settings.relatedOff.first()).toMutableList()
+        if (!active && domains.isEmpty()) return domains
         if (settings.blockDoh.first()) domains += DohHosts.ALL
         return domains
     }

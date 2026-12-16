@@ -17,6 +17,7 @@ import com.warden.blocker.WardenApp
 import com.warden.blocker.block.BlockStateClock
 import com.warden.blocker.hosts.DomainMatcher
 import com.warden.blocker.stats.StatsRecorder
+import com.warden.blocker.system.FilterKeeper
 import com.warden.blocker.system.NotificationIds
 import com.warden.blocker.system.ProtectionWatch
 import com.warden.blocker.system.VpnTakeover
@@ -133,7 +134,8 @@ class WardenVpnService : VpnService() {
             .getOrDefault(blocklist)
         // Outside a schedule, still load the hosts-list domains (cached until a list changes),
         // so switching on when a schedule starts is instant.
-        if (!active) runCatching { c.hostsLists.activeDomainSet() }
+        // Not with the main switch off (only "Always blocked" websites): nothing will need them.
+        if (!active && c.settings.masterEnabled.first()) runCatching { c.hostsLists.activeDomainSet() }
     }
 
     /** Reload when the manual list, an imported hosts list, the DoH switch or anything that
@@ -163,6 +165,8 @@ class WardenVpnService : VpnService() {
             delay(BlockStateClock.delayUntilNextCheck(TrustedClock.now(), focusEndsAt))
             // An entry or hosts list with a "from … / until …" span started or stopped blocking.
             if (runCatching { c.blockEngine.timedContentChanged() }.getOrDefault(false)) refreshBlocklist()
+            // Main switch off and the last "Always blocked" website is over: nothing needs the filter.
+            runCatching { FilterKeeper.stopIfUnneeded(this@WardenVpnService) }
             val active = runCatching { c.blockEngine.isBlockingActiveNow() }.getOrNull() ?: continue
             // Website "Allow only" limited to schedules/focus can start or end while blocking stays on.
             val allowOnlyFlipped = active && runCatching { c.allowGate.webModeStale() }.getOrDefault(false)

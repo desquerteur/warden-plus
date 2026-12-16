@@ -98,6 +98,10 @@ internal fun filterProblem(protecting: Boolean, running: Boolean, refused: Boole
     else -> FilterProblem.PAUSED
 }
 
+/** Under "Blocking is OFF": how many entries set to "Always blocked" block all the same. */
+internal fun alwaysBlockedSummary(count: Int): String =
+    "Still blocked: ${if (count == 1) "1 entry" else "$count entries"} set to “Always blocked”"
+
 internal fun protectedSummary(activeItems: Int, hostsLists: List<HostsSource>): String {
     val listDomains = hostsLists.filter { it.enabled }.sumOf { it.domainCount.toLong() }
     val items = if (activeItems == 1) "1 item" else "$activeItems items"

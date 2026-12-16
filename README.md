@@ -44,6 +44,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 **Warden+ blocks distracting apps and websites on your phone – and makes it genuinely hard to undo in a weak moment.** No account, no subscription, no ads, no data collection.
 
 - **Apps and websites:** block apps via Android's accessibility service and websites in every browser and app via a local, on-device DNS filter.
+- **Always or only when switched on:** every blocked app and website is either *Only when switched on* (follows the main switch and your schedules) or *Always blocked* (stays blocked when blocking is off).
 - **Hosts lists:** import blocklists such as [StevenBlack/hosts](https://github.com/StevenBlack/hosts) from a file or URL – ~78,000 domains in about 1 MB of memory, refreshed weekly.
 - **Your own times:** weekly schedules, focus sessions, *Block until* a time or date, one-time blocks over several days, date ranges and an end date per entry.
 - **Allow only & categories:** block everything except the apps or sites you choose, or block whole categories such as **all games** – new installs included.
@@ -58,7 +59,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 | --- | --- | --- |
 | Website blocking | Manual domain list | + hosts lists (file/URL, StevenBlack presets, weekly refresh), "Allow only" for websites |
 | App blocking | Per-app block, mindful pause, limits | + "Allow only" mode, category blocking (games, social, video …), automatic blocking of new installs |
-| Times | Weekly schedules, focus sessions | + *Block until*, one-time blocks, date ranges, end date per entry; clock & calendar pickers |
+| Times | Weekly schedules, focus sessions | + *Block until*, one-time blocks, date ranges, end date per entry; *Always blocked* per entry, independent of the main switch and schedules; clock & calendar pickers |
 | Protection | Strict mode with PIN, device admin | + Block protection (PIN / Delay / Locked until) for every loosening change, strict focus that can't be bypassed, force-stop protection checklist, settings guard (warn only), device-owner mode with emergency exit |
 | Reliability | – | Website filter re-arms itself after updates, reboots and schedule starts; widgets on the home screen never trigger the block screen; loop guard |
 | Onboarding | Setup screen | Setup wizard on first start, spotlight guides with path animations, *Restart guide* |
@@ -74,6 +75,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 | App blocking (accessibility) | Working; home-screen widgets never trigger a block | Emulator runs; Samsung widget behaviour to confirm on a real Fold 4 |
 | Hosts lists | StevenBlack Unified (77,758 domains) blocks `doubleclick.net`, keeps `wikipedia.org` | Emulator run 0.3.0 |
 | Schedules, *Block until*, one-time blocks | Minute-accurate start and end | Emulator runs 0.3.0, 0.3.4; DST/time-zone changes only unit-tested |
+| *Always blocked* entries | Stay blocked with the main switch off, after a reboot and after an update | Emulator run 0.5.0 |
 | Allow only & categories | Working, incl. automatic blocking of newly installed games | Emulator run 0.3.0 |
 | Block protection | PIN, Delay and Locked until enforced for every loosening change | Emulator run 0.3.0 |
 | Force-stop protection | Device admin greys out *Force stop*; interruptions are detected and counted | Emulator run 0.3.2; Samsung *Active apps → Stop* to confirm on a real phone |
@@ -149,6 +151,21 @@ New installs open a **setup wizard** that walks through everything Warden+ needs
 
 The architecture and privacy model of the original are described in [`SPEC.md`](SPEC.md) and [`SECURITY.md`](SECURITY.md).
 
+### Only when switched on, or always blocked
+
+Tap an entry in *Blocklist* → **When to block**. You can also choose it while adding apps or typing a website.
+
+| | Only when switched on (default) | Always blocked |
+| --- | --- | --- |
+| Main switch off | allowed | **blocked** |
+| Outside your schedules | allowed | **blocked** |
+| Schedule, focus session or *Block until* running | blocked | blocked |
+| The entry's own switch off, or outside its *from … / until …* dates | allowed | allowed |
+| App with a mindful pause | pause | pause, also with the main switch off |
+| On the website *Allow only* list | allowed | **blocked** |
+
+An always-blocked website keeps the website filter (VPN) running while the main switch is off, for those sites only. *Always blocked* can be undone: changing it back or deleting the entry goes through Block protection (PIN, delay or lock) like every other loosening.
+
 ## Install
 
 1. Download the newest `warden-plus-<version>.apk` from **[Releases](https://github.com/desquerteur/warden-plus/releases/latest)** and open it on your phone; allow *Install unknown apps* for the app you opened it with.
@@ -180,7 +197,7 @@ git fetch upstream && git merge upstream/main
 
 ## Tests and observed results
 
-- **413 JVM unit tests** (schedules and time windows, block protection rules, hosts parser and matcher, allow-only and categories, settings-guard detection, device-owner policies, updater, statistics, guides and wizard logic) – all green for 0.3.6.
+- **573 JVM unit tests** (schedules and time windows, block protection rules, hosts parser and matcher, allow-only and categories, settings-guard detection, device-owner policies, updater, statistics, guides and wizard logic, always-blocked entries) – all green for 0.5.0.
 - **Emulator acceptance runs** on an emulated Galaxy Z Fold 4 (Android 14, 904×2316 cover screen and 1812×2176 inner screen) for every release from 0.2.2 to 0.3.6: in-app updates, data migration, blocking, protection levels, device owner and emergency exit, wizard and guides, light/dark mode – **0 crashes, 0 ANRs** in the recorded runs.
 - Each release is built from a clean checkout, signed with the release key and attached to its GitHub Release with a SHA-256 digest.
 

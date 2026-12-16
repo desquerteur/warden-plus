@@ -31,3 +31,9 @@ open class DomainMatcher(
         val EMPTY = DomainMatcher(emptyList())
     }
 }
+
+/** Blocks what [a] or [b] blocks, e.g. "Allow only" plus the websites that are always blocked. */
+class AnyMatcher(private val a: DomainMatcher, private val b: DomainMatcher) : DomainMatcher(emptyList()) {
+    override val isEmpty: Boolean get() = a.isEmpty && b.isEmpty
+    override fun isBlocked(host: String): Boolean = a.isBlocked(host) || b.isBlocked(host)
+}

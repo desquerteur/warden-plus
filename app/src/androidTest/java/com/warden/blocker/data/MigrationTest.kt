@@ -9,7 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Runs MIGRATION_2_3 on a real SQLite database and lets Room validate the result (needs a device). */
+/** Runs the migrations on a real SQLite database and lets Room validate the result (needs a device). */
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
 
@@ -41,6 +41,25 @@ class MigrationTest {
                 assertEquals("Work", c.getString(0))
                 assertEquals(31, c.getInt(1))
                 assertTrue((2..5).all(c::isNull))
+            }
+        }
+    }
+
+    @Test fun migrate3To4KeepsRowsOnlyWhenSwitchedOn() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO blocked_items (id, type, value, label, enabled, createdAt, interceptMode, pauseSeconds, " +
+                    "customPrompt, openLimitPerDay, dailyLimitMinutes, cooldownMinutes, activeFrom, activeUntil) " +
+                    "VALUES (1, 'WEBSITE', 'x.com', 'x.com', 1, 0, 'BLOCK', 15, NULL, 0, 0, 0, NULL, 5)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB, 4, true, WardenDatabase.MIGRATION_3_4).use { db ->
+            db.query("SELECT value, activeUntil, alwaysBlocked FROM blocked_items").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("x.com", c.getString(0))
+                assertEquals(5, c.getInt(1))
+                assertEquals(0, c.getInt(2))
             }
         }
     }

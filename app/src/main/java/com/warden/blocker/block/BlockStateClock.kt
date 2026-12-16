@@ -28,9 +28,10 @@ object BlockStateClock {
      * session / "Block until" runs — also outside a schedule's window, where it lets everything
      * through. Then a window that starts later is enforced at once by the VPN's own clock, with
      * nothing having to start it in the background. (Same rule as Home's "Protection paused".)
+     * [alwaysSites]: an "Always blocked" website needs it too ([AlwaysBlock.needsFilter]).
      */
-    fun filterShouldRun(masterEnabled: Boolean, focusEndsAt: Long, nowMillis: Long): Boolean =
-        masterEnabled || focusEndsAt > nowMillis
+    fun filterShouldRun(masterEnabled: Boolean, focusEndsAt: Long, nowMillis: Long, alwaysSites: Boolean = false): Boolean =
+        masterEnabled || focusEndsAt > nowMillis || alwaysSites
 
     /**
      * When to check next that the filter runs: the next schedule start while the main switch is

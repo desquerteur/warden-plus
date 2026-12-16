@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
 
                 fun startFocus(minutes: Int, strict: Boolean) {
                     vm.startFocus(minutes, strict)
-                    withVpn(AfterConsent.START_FOCUS)
+                    withVpn(AfterConsent.START_FILTER)
                 }
 
                 // The Quick Settings tile sends people here when the VPN still needs consent.
@@ -182,8 +182,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Retry from Home: same consent flow; with the main switch off only the focus session needs it.
-                fun retryVpn() = withVpn(if (vm.masterEnabled.value) AfterConsent.ENABLE_BLOCKING else AfterConsent.START_FOCUS)
+                // An "Always blocked" website needs the filter even with the main switch off.
+                LaunchedEffect(Unit) { vm.filterConsentNeeded.collect { withVpn(AfterConsent.START_FILTER) } }
+
+                // Retry from Home: same consent flow; with the main switch off only a focus session
+                // or an "Always blocked" website needs it.
+                fun retryVpn() = withVpn(if (vm.masterEnabled.value) AfterConsent.ENABLE_BLOCKING else AfterConsent.START_FILTER)
 
                 // "Restore" in the VPN-takeover notification: like Try again on Home.
                 LaunchedEffect(restoreRequested) {
@@ -234,8 +238,8 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
-    /** What to do once the user has allowed the VPN. */
-    private enum class AfterConsent { ENABLE_BLOCKING, START_FOCUS }
+    /** What to do once the user has allowed the VPN; the filter starts either way. */
+    private enum class AfterConsent { ENABLE_BLOCKING, START_FILTER }
 
     companion object {
         /** Intent extra: turn blocking on right away (asking for VPN consent if needed). */

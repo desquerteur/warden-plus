@@ -3,6 +3,7 @@ package com.warden.blocker.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.warden.blocker.block.AlwaysBlock
 import com.warden.blocker.block.BlockProtection
 import com.warden.blocker.block.PendingChange
 import com.warden.blocker.block.ProtectedChange
@@ -19,10 +20,15 @@ import com.warden.blocker.security.PinHasher
 import com.warden.blocker.security.PinResult
 import com.warden.blocker.system.FocusEndWorker
 import com.warden.blocker.time.TrustedClock
+import com.warden.blocker.vpn.VpnController
+import com.warden.blocker.vpn.WardenVpnService
 import com.warden.blocker.wardenContainer
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -161,22 +167,44 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeJustAdded(id: Long) { _justAdded.compareAndSet(id, null) }
 
-    /** Returns false (and adds nothing) when [domain] isn't a usable website name. */
-    fun addWebsite(domain: String): Boolean {
+    private val _filterConsentNeeded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * An "Always blocked" website was saved, but Android's VPN permission was never given: the
+     * activity asks for it. (With the permission FilterKeeper starts the filter by itself.)
+     */
+    val filterConsentNeeded: SharedFlow<Unit> = _filterConsentNeeded.asSharedFlow()
+
+    private fun askForFilterIfNeeded(item: BlockedItem) {
+        if (WardenVpnService.running || !AlwaysBlock.needsFilter(listOf(item), TrustedClock.now())) return
+        val app = getApplication<Application>()
+        // Another VPN (e.g. Tailscale) runs: taking its place is up to the user, Home offers it.
+        if (VpnController.consentIntent(app) != null && !VpnController.otherVpnActive(app)) _filterConsentNeeded.tryEmit(Unit)
+    }
+
+    /**
+     * Returns false (and adds nothing) when [domain] isn't a usable website name. [always]: "Always
+     * blocked"; for a site that is already listed that only ever makes it stricter.
+     */
+    fun addWebsite(domain: String, always: Boolean = false): Boolean {
         val clean = DomainInput.normalize(domain) ?: return false
         viewModelScope.launch {
             // Typing a site that is already listed points at the existing entry instead of
             // adding a second copy.
-            _justAdded.value = container.repository.websiteItem(clean)?.id
-                ?: container.repository.addItem(
-                    BlockedItem(type = BlockType.WEBSITE, value = clean, label = clean, createdAt = TrustedClock.now()),
+            val existing = container.repository.websiteItem(clean)
+            val item = existing?.copy(alwaysBlocked = existing.alwaysBlocked || always)
+                ?: BlockedItem(
+                    type = BlockType.WEBSITE, value = clean, label = clean, createdAt = TrustedClock.now(), alwaysBlocked = always,
                 )
+            if (existing != null && item != existing) container.repository.updateItem(item)
+            _justAdded.value = existing?.id ?: container.repository.addItem(item)
+            askForFilterIfNeeded(item)
         }
         return true
     }
 
     /** New apps default to a mindful PAUSE (ScreenZen-style), not a hard block. */
-    fun addApp(packageName: String, label: String) = viewModelScope.launch {
+    fun addApp(packageName: String, label: String, always: Boolean = false) = viewModelScope.launch {
         if (container.repository.findApp(packageName) != null) return@launch
         _justAdded.value = container.repository.addItem(
             BlockedItem(
@@ -185,6 +213,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
                 label = label,
                 createdAt = TrustedClock.now(),
                 interceptMode = InterceptMode.PAUSE,
+                alwaysBlocked = always,
             ),
         )
     }
@@ -209,6 +238,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
             protectionGuard.request(ProtectedChange.UpdateItem(item, disables = old.enabled && !item.enabled))
         } else {
             container.repository.updateItem(item)
+            askForFilterIfNeeded(item)
         }
     }
 

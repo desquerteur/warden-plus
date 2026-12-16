@@ -52,6 +52,8 @@ password you don't keep on the phone – otherwise the filter is one click away.
 
 - Warden's schedules, focus sessions and "Block until" don't control NextDNS / Pi-hole – those
   block all the time (NextDNS has its own schedules under "Parental control").
+- Websites set to **Always blocked** need Warden's filter too. While Tailscale runs they are only
+  blocked by Browser mode (switch it on), also when Warden's main switch is off.
 - App blocking still comes from Warden+ (accessibility) and keeps working either way.
 - If Tailscale is switched off, Warden's own filter can take over again: tap **Restore** in the
   notification or "Try again" on Home.

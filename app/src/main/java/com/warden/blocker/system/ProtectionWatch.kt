@@ -57,7 +57,8 @@ object ProtectionWatch {
         val c = context.wardenContainer
         val p = prefs(context)
         val now = System.currentTimeMillis()
-        val expected = c.settings.masterEnabled.first() || c.settings.focusEndsAt.first() > p.getLong(LAST_BEAT, 0L)
+        val expected = c.settings.masterEnabled.first() || c.settings.focusEndsAt.first() > p.getLong(LAST_BEAT, 0L) ||
+            c.repository.alwaysSitesNeedFilter()
         val gap = interruption(
             expected, p.getLong(LAST_BEAT, 0L), p.getLong(CLEAN_STOP, 0L),
             bootAt = now - SystemClock.elapsedRealtime(), now = now,

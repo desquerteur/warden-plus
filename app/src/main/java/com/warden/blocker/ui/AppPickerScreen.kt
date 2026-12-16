@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
     val items by vm.items.collectAsStateWithLifecycle()
     val blockedPackages = items.filter { it.type == BlockType.APP }.map { it.value }.toSet()
     var query by remember { mutableStateOf("") }
+    var always by rememberSaveable { mutableStateOf(false) }
 
     val apps by produceState<List<InstalledApp>?>(initialValue = null) {
         value = withContext(Dispatchers.Default) { AppsHelper.launchableApps(context) }
@@ -58,6 +60,9 @@ fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
                 label = { Text("Search apps") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(8.dp))
+            // Counts for the apps tapped from now on; each one can be changed later in Blocklist.
+            WhenBlockedChoice(always, BlockType.APP, { always = it })
             Spacer(Modifier.height(12.dp))
 
             val list = apps
@@ -72,7 +77,7 @@ fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
                         val added = app.packageName in blockedPackages
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable(enabled = !added) { vm.addApp(app.packageName, app.label) }
+                                .clickable(enabled = !added) { vm.addApp(app.packageName, app.label, always) }
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

@@ -28,6 +28,10 @@ enum class InterceptMode { BLOCK, PAUSE }
  * [activeFrom]/[activeUntil] (epoch millis, null = open-ended) limit when the entry blocks at
  * all: "block until Sunday 18:00" or "only from Monday 08:00". Outside that span it counts as
  * switched off, without touching [enabled].
+ *
+ * [alwaysBlocked]: false = "Only when switched on" (blocks while the main switch, a schedule or a
+ * focus session enforces blocking); true = "Always blocked", also with the main switch off and
+ * outside schedules. The entry's own switch and its span still count.
  */
 @Entity(tableName = "blocked_items")
 data class BlockedItem(
@@ -45,6 +49,7 @@ data class BlockedItem(
     val cooldownMinutes: Int = 0,
     val activeFrom: Long? = null,
     val activeUntil: Long? = null,
+    val alwaysBlocked: Boolean = false,
 )
 
 /**

@@ -61,6 +61,13 @@ Do this per app; expect to revisit when apps update.
 - Put the blocked app in one half of a **split screen**. ✅ Only that half is covered.
 - `adb shell setprop log.tag.WardenWindows DEBUG` + `adb logcat -s WardenWindows` shows what the guard does.
 
+### 8. Always blocked (0.5.0)
+Main switch **off** for all of these.
+- [ ] An app set to *Always blocked* shows the block / pause screen; an app set to *Only when switched on* opens.
+- [ ] A website set to *Always blocked* doesn't load, other sites do; Home says "Still blocked: …".
+- [ ] Restart the phone (power menu), don't open Warden+: both are still blocked.
+- [ ] With Tailscale on and *Browser mode* on: the website gets the block screen in Samsung Internet / Chrome.
+
 ## Report back
 Note which feeds detected correctly (and paste any `resource-id`s that need adding), whether
 DoH bypassed the block in your browser, and anything that didn't behave — those become the

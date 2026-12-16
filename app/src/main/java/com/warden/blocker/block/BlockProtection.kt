@@ -112,9 +112,13 @@ object BlockProtection {
     /** The latest "Locked until" a user may pick: [MAX_LOCK_DAYS] days, so nobody locks themselves out for good. */
     fun maxLockedUntil(now: Long): Long = now + MAX_LOCK_DAYS * 24 * 60 * 60_000L
 
-    /** True when [updated] blocks [old] less: on → off, hard block → pause, a shorter pause or looser limits. */
+    /**
+     * True when [updated] blocks [old] less: on → off, "Always blocked" → "Only when switched on",
+     * hard block → pause, a shorter pause or looser limits.
+     */
     fun itemEditLoosens(old: BlockedItem, updated: BlockedItem): Boolean {
         if (old.enabled && !updated.enabled) return true
+        if (old.alwaysBlocked && !updated.alwaysBlocked) return true
         if (TimeWindows.itemTimesLoosen(old, updated)) return true // a later "from" or an earlier "until"
         if (old.interceptMode == InterceptMode.BLOCK && updated.interceptMode != InterceptMode.BLOCK) return true
         if (updated.interceptMode == InterceptMode.BLOCK) return false // limits don't apply to a hard block

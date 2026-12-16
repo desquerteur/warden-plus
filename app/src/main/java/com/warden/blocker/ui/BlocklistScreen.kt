@@ -1,5 +1,6 @@
 package com.warden.blocker.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -70,6 +71,7 @@ fun BlocklistScreen(
     val justAdded by vm.justAdded.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     var inputInvalid by remember { mutableStateOf(false) }
+    var inputAlways by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BlockedItem?>(null) }
     var highlighted by remember { mutableStateOf<Long?>(null) }
     val listState = rememberLazyListState()
@@ -78,8 +80,9 @@ fun BlocklistScreen(
     ScrollToTopOnReselect(listState)
 
     fun submit() {
-        if (vm.addWebsite(input)) {
+        if (vm.addWebsite(input, inputAlways)) {
             input = ""
+            inputAlways = false
             // Make room for the list so the new entry can be seen (the keyboard covered it).
             keyboard?.hide()
             focusManager.clearFocus()
@@ -132,6 +135,10 @@ fun BlocklistScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Button(onClick = { submit() }, modifier = Modifier.padding(start = 8.dp)) { Text("Add") }
+                }
+                // Folds open while a website is being typed, so the page stays calm otherwise.
+                AnimatedVisibility(input.isNotBlank()) {
+                    WhenBlockedChoice(inputAlways, BlockType.WEBSITE, { inputAlways = it })
                 }
                 // Everything else that blocks: one quiet card of entries instead of a wall of buttons.
                 ActionGroup {
@@ -206,12 +213,13 @@ fun BlocklistScreen(
 /** Lazy items above the first entry (the header block). */
 private const val HEADER_ITEMS = 1
 
-private fun itemSummary(item: BlockedItem): String {
-    if (item.type == BlockType.WEBSITE) return "Website · hard block"
+internal fun itemSummary(item: BlockedItem): String {
+    val always = if (item.alwaysBlocked) " · always" else ""
+    if (item.type == BlockType.WEBSITE) return "Website · hard block$always"
     return when (item.interceptMode) {
-        InterceptMode.BLOCK -> "App · hard block"
+        InterceptMode.BLOCK -> "App · hard block$always"
         InterceptMode.PAUSE -> buildString {
-            append("App · pause ${item.pauseSeconds}s")
+            append("App · pause ${item.pauseSeconds}s$always")
             if (item.openLimitPerDay > 0) append(" · ${item.openLimitPerDay}/day")
             if (item.dailyLimitMinutes > 0) append(" · ${item.dailyLimitMinutes}m limit")
         }

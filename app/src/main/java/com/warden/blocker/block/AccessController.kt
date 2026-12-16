@@ -21,22 +21,28 @@ sealed interface AccessDecision {
 
 /**
  * Central authority for per-app access decisions. Combines the schedule/master state
- * (via [BlockEngine]) with per-item limits and any active grant.
+ * (via [BlockEngine]) with per-item limits and any active grant. An entry set to "Always
+ * blocked" is decided the same way while blocking isn't enforced.
  *
  * [usageMinutesToday] returns the app's foreground minutes today (from UsageStats), used
  * to enforce daily time limits.
  */
 class AccessController(
     private val repo: BlockRepository,
-    private val engine: BlockEngine,
+    /** Whether blocking is enforced right now ([BlockEngine.isBlockingActiveNow]). */
+    private val blockingActive: suspend () -> Boolean,
     private val usageMinutesToday: suspend (String) -> Long,
     /** "Allow only" / blocked categories (see AllowGate): a decision, or null for the blocklist rules. */
     private val allowGate: suspend (String, BlockedItem?) -> AccessDecision? = { _, _ -> null },
 ) {
     suspend fun decideForPackage(packageName: String): AccessDecision {
-        if (!engine.isBlockingActiveNow()) return AccessDecision.Allow
+        val active = blockingActive()
         val found = repo.appItem(packageName)
-        allowGate(packageName, found)?.let { return it }
+        if (active) {
+            allowGate(packageName, found)?.let { return it }
+        } else if (found?.alwaysBlocked != true) {
+            return AccessDecision.Allow
+        }
         val item = found ?: return AccessDecision.Allow
 
         val now = TrustedClock.now()

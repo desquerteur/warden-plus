@@ -40,7 +40,8 @@ import com.warden.blocker.ui.times.SpanSection
 import com.warden.blocker.ui.times.spanValid
 
 /**
- * Bottom-sheet editor for a blocked item's enforcement: hard block vs mindful pause, and
+ * Bottom-sheet editor for a blocked item's enforcement: only when switched on vs always, hard
+ * block vs mindful pause, and
  * (for pause) the wait, the prompt, and the daily open/time/cooldown limits.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +61,7 @@ fun ItemEditorSheet(
     var cooldown by remember { mutableStateOf(item.cooldownMinutes) }
     var activeFrom by remember { mutableStateOf(item.activeFrom) }
     var activeUntil by remember { mutableStateOf(item.activeUntil) }
+    var always by remember { mutableStateOf(item.alwaysBlocked) }
 
     // Fully open at once: half open, "Save" sat below the screen edge on a 344 dp cover display
     // and Back threw the change away unnoticed (M2).
@@ -74,6 +76,9 @@ fun ItemEditorSheet(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(item.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
+                Text("When to block", style = MaterialTheme.typography.labelLarge)
+                WhenBlockedChoice(always, item.type, { always = it })
 
                 Text("When opened", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,6 +127,7 @@ fun ItemEditorSheet(
                                 cooldownMinutes = cooldown,
                                 activeFrom = activeFrom,
                                 activeUntil = activeUntil,
+                                alwaysBlocked = always,
                             ),
                         )
                         onDismiss()

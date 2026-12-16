@@ -72,7 +72,7 @@ class AppContainer(app: Application) {
     val blockEngine = BlockEngine(repository, settings, { hostsLists.activeDomainSet() }, allowGate::webMatcher)
     val protection = ProtectionGuard(app, this)
     val accessController = AccessController(
-        repository, blockEngine,
+        repository, { blockEngine.isBlockingActiveNow() },
         usageMinutesToday = { pkg -> UsageStatsHelper.todayUsageMinutesFor(app, pkg) },
         allowGate = allowGate::appDecision,
     )

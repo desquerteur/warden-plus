@@ -163,7 +163,7 @@ sealed class ProtectedChange(val kind: Loosening) {
             .put("enabled", i.enabled).put("createdAt", i.createdAt).put("mode", i.interceptMode.name)
             .put("pause", i.pauseSeconds).put("prompt", i.customPrompt ?: JSONObject.NULL)
             .put("opens", i.openLimitPerDay).put("minutes", i.dailyLimitMinutes).put("cooldown", i.cooldownMinutes)
-            .putOpt("from", i.activeFrom).putOpt("until", i.activeUntil)
+            .putOpt("from", i.activeFrom).putOpt("until", i.activeUntil).put("always", i.alwaysBlocked)
 
         private fun itemFrom(o: JSONObject) = BlockedItem(
             id = o.getLong("id"), type = BlockType.valueOf(o.getString("type")), value = o.getString("value"),
@@ -173,6 +173,7 @@ sealed class ProtectedChange(val kind: Loosening) {
             openLimitPerDay = o.getInt("opens"), dailyLimitMinutes = o.getInt("minutes"), cooldownMinutes = o.getInt("cooldown"),
             // Missing in changes queued by 0.2.4: no span.
             activeFrom = o.optLongOrNull("from"), activeUntil = o.optLongOrNull("until"),
+            alwaysBlocked = o.optBoolean("always", false), // missing before 0.5.0
         )
 
         private fun scheduleJson(s: Schedule) = JSONObject()

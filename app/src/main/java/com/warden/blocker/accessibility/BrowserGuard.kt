@@ -67,9 +67,9 @@ class BrowserGuard(private val service: AccessibilityService) {
         if (WardenVpnService.running) return
         if (now - cacheStamp > CACHE_TTL_MS) {
             val c = service.wardenContainer
-            val enforced = c.blockEngine.isBlockingActiveNow()
+            val enforced = c.blockEngine.blocksWebsitesNow()
             cachedOn = BrowserUrl.active(c.settings.browserMode.first(), enforced, WardenVpnService.running)
-            cachedMatcher = if (cachedOn) c.blockEngine.blocklist(true) else DomainMatcher.EMPTY
+            cachedMatcher = if (cachedOn) c.blockEngine.blocklist() else DomainMatcher.EMPTY
             cacheStamp = now
         }
         if (!cachedOn) return

@@ -75,6 +75,13 @@ It reads protection state, the device-owner blockers (accounts, extra users, Aut
 six y/n questions (widget, cover screen, fold/unfold, pop-up, mobile data, Active apps → Stop).
 It changes nothing and saves `fold-check-<date>.txt` to paste into #10.
 
+Still open after the script, to be looked at separately:
+- [ ] #10: Warden+ still running the next morning (*Never sleeping apps*) - run the script again, accessibility and VPN must still be OK.
+- [ ] #10: setup wizard and Usage page on the cover screen.
+- [ ] #10: dark mode on both displays (the script only notes whether it is on).
+- [ ] #10: a blocked website on Wi-Fi (the script asks about mobile data only).
+- [ ] #9: the whole device-owner run with real accounts, what breaks after signing back in, and the exit on the phone. Only when the owner of the phone decides to do it: [docs/DEVICE_OWNER.md](docs/DEVICE_OWNER.md).
+
 ### 10. "This can't be undone" while locked (0.5.1, issue #5)
 - Protection → Locked until → 1 h → Lock.
 - Add a website. ✅ "This can't be undone … locked until …" appears. Cancel adds nothing; Continue adds it.

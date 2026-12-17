@@ -18,7 +18,7 @@
 
     Das Skript loescht, aendert oder deinstalliert NICHTS. Konten meldest du selbst ab
     (und danach wieder an). Wieder entfernen geht nur in der App:
-    Einstellungen -> Maximum protection -> Remove device owner.
+    Settings -> Protection -> Maximum protection -> Remove device owner.
 
     Anleitung: docs/DEVICE_OWNER.md
 
@@ -92,6 +92,9 @@ function Invoke-Adb([string[]]$adbArgs) {
     $all = @()
     if ($Serial) { $all += @('-s', $Serial) }
     $all += $adbArgs
+    # Windows PowerShell 5.1 turns every stderr line of adb into a terminating error under 'Stop',
+    # so a refused command would end the script before its message is explained.
+    $ErrorActionPreference = 'Continue'
     $out = & $adb @all 2>&1 | ForEach-Object { "$_" }
     return ($out -join "`n")
 }
@@ -180,7 +183,7 @@ if ($ownerMatch.Success) {
     if ($owner -eq $package) {
         Write-Ok 'Warden+ ist bereits Device Owner. Nichts zu tun.'
         if (-not $CheckOnly) { Grant-GrayMode }
-        Write-Info 'In der App: Einstellungen -> Maximum protection -> Regeln einschalten.'
+        Write-Info 'In der App: Settings -> Protection -> Maximum protection -> Regeln einschalten.'
         exit 0
     }
     Stop-WithHelp "Auf dem Handy ist schon eine andere App Device Owner ($owner)." @(
@@ -237,27 +240,30 @@ if ($CheckOnly) {
 Write-Host ''
 Write-Info "Fuehre aus: adb shell dpm set-device-owner $component"
 $result = Invoke-Adb @('shell', 'dpm', 'set-device-owner', $component)
-Write-Info $result.Trim()
+# A refusal comes with a long Java stack trace; only the message itself helps.
+Write-Info (($result -split "`n" | Where-Object { $_.Trim() -and $_ -notmatch '^\s+at |^System\.Management\.Automation\.' }) -join "`n        ")
 
 if ($result -match 'Success') {
     Write-Host ''
     Write-Host '  Fertig! Warden+ ist jetzt Device Owner.' -ForegroundColor Green
     Grant-GrayMode
     Write-Info 'Jetzt:'
-    Write-Info '  1. Konten wieder anmelden (Google, Samsung).'
-    Write-Info '  2. Warden+ oeffnen -> Settings -> "Maximum protection" -> Regeln einschalten.'
+    Write-Info '  1. Konten wieder anmelden (Samsung, Google).'
+    Write-Info '     Sicherer Ordner und Dual Messenger gehen erst wieder nach "Remove device owner".'
+    Write-Info '  2. Warden+ oeffnen -> Settings -> Protection -> "Maximum protection" -> Regeln einschalten.'
     Write-Info '  3. Wieder entfernen geht jederzeit dort mit "Remove device owner".'
     exit 0
 }
 
+# The first match wins: "Not allowed to set ..." starts several different refusals.
 $help = switch -Regex ($result) {
     'accounts' { @('Es ist noch ein Konto angemeldet (evtl. eins, das in den Einstellungen nicht auftaucht).',
-                   'Alle Konten abmelden, Handy neu starten, erneut versuchen. Siehe docs/DEVICE_OWNER.md.') }
+                   'Alle Konten abmelden, Handy neu starten, erneut versuchen. Siehe docs/DEVICE_OWNER.md.'); break }
     'several users|multiple users' { @('Es gibt noch einen weiteren Benutzer/Profil (Sicherer Ordner, Dual Messenger, Arbeitsprofil).',
-                   'Entfernen, Handy neu starten, erneut versuchen.') }
+                   'Entfernen, Handy neu starten, erneut versuchen.'); break }
     'already (set|provisioned)|device owner is already' { @('Es ist schon ein Device Owner gesetzt oder das Geraet gilt als fertig eingerichtet.',
-                   'Siehe "Typische Fehlermeldungen" in docs/DEVICE_OWNER.md.') }
-    'Unknown admin|not found|NameNotFound' { @('Android kennt den Empfaenger nicht. Ist die aktuelle Warden+-Version installiert?') }
+                   'Siehe "Typische Fehlermeldungen" in docs/DEVICE_OWNER.md.'); break }
+    'Unknown admin|not found|NameNotFound' { @('Android kennt den Empfaenger nicht. Ist die aktuelle Warden+-Version installiert?'); break }
     'MANAGE_DEVICE_ADMINS|SecurityException|not allowed' { @('Das Handy verbietet das per USB-Befehl.',
                    'Bei manchen Herstellern muss in den Entwickleroptionen zusaetzlich',
                    '"USB-Debugging (Sicherheitseinstellungen)" an sein. Samsung: Knox-Hinweise in docs/DEVICE_OWNER.md.') }

@@ -79,7 +79,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 | Allow only & categories | Working, incl. automatic blocking of newly installed games | Emulator run 0.3.0 |
 | Block protection | PIN, Delay and Locked until enforced for every loosening change | Emulator run 0.3.0 |
 | Force-stop protection | Device admin greys out *Force stop*; interruptions are detected and counted | Emulator run 0.3.2; Samsung *Active apps → Stop* to confirm on a real phone |
-| Maximum protection (device owner) | Suspends blocked apps, locks VPN/uninstall/date & time, emergency exit | Emulator run 0.3.2/0.3.4 (no accounts); setup with real Google/Samsung accounts open |
+| Maximum protection (device owner) | Suspends blocked apps, locks VPN/uninstall/date & time, emergency exit | Emulator run 0.3.2/0.3.4 (no accounts); set up, all rules, update and exit again on 0.5.1; real Google/Samsung accounts open |
 | Setup wizard & guides | Working at 344 dp, with PIN-locked Settings | Emulator runs 0.3.2–0.3.5 |
 | In-app updates | Accessibility and data survive updates | Emulator runs 0.2.2 → 0.3.6 |
 | Automatic GitHub builds | Workflows ready | Currently paused – releases are built locally and attached by hand |
@@ -87,7 +87,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 ### Next milestones
 
 - [ ] **Real-phone acceptance on a Galaxy Z Fold 4:** Samsung search-bar widget, *Active apps → Stop*, *Never sleeping apps*, cover and inner display, dark mode.
-- [ ] **Device owner with real accounts:** document the account sign-out / sign-in round trip on Samsung One UI.
+- [ ] **Device owner with real accounts:** the Samsung guide (backup, sign-out, sign-in, removal) is written; the run on a real Galaxy is open.
 - [ ] **Re-enable CI releases** once the GitHub Actions account issue is resolved.
 - [x] **More hosts presets and import formats:** OISD, hagezi tiers, plain-domain and AdBlock lists (0.4.3).
 

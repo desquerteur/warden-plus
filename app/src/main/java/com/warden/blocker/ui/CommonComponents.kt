@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.warden.blocker.system.LockInRequest
 import com.warden.blocker.time.TrustedClock
 import kotlinx.coroutines.delay
 
@@ -514,3 +515,19 @@ fun IrreversibleConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Same warning for a change that only a running lock makes irreversible, with the time it can be undone again. */
+@Composable
+fun LockInDialog(request: LockInRequest, whenText: (Long) -> String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("This can't be undone") },
+        text = { Text(lockInText(request.what, request.lock.byFocus, whenText(request.lock.until))) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+internal fun lockInText(what: String, byFocus: Boolean, until: String): String =
+    "$what.\n\n" + (if (byFocus) "A strict focus session runs" else "Block protection is locked") +
+        " until $until. Before that you can't take this back – not even with your PIN. Continue?"

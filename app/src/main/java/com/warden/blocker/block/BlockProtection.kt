@@ -92,6 +92,18 @@ object BlockProtection {
         }
     }
 
+    /**
+     * The lock that makes a *tightening* irreversible right now, or null: under "Locked until" or a
+     * strict focus session, whatever is added or made stricter can't be taken back before it ends
+     * (#5). PIN and Delay can always be undone, so they don't count.
+     */
+    fun lockNow(state: ProtectionState, now: Long): Verdict.Locked? {
+        val p = state.protection
+        val focus = Verdict.Locked(state.focusEndsAt, byFocus = true).takeIf { state.focusStrict && state.focusEndsAt > now }
+        val lock = Verdict.Locked(p.lockedUntil, byFocus = false).takeIf { effectiveMode(p, now) == ProtectionMode.LOCKED }
+        return listOfNotNull(focus, lock).maxByOrNull { it.until } // both run: it stays until the later one ends
+    }
+
     /** A lock that has run out counts as off. */
     fun effectiveMode(p: ProtectionSettings, now: Long): ProtectionMode =
         if (p.mode == ProtectionMode.LOCKED && p.lockedUntil <= now) ProtectionMode.OFF else p.mode

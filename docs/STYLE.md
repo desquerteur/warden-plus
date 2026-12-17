@@ -27,6 +27,10 @@ line under each title, and nothing that shouts. Building blocks live in
    `WhenBlockedChoice` (two `FilterChip`s and one muted line saying what it means); in a list
    entry it is just "· always" in the second line.
 
+7. **Can't be undone** – a choice that locks by itself: `IrreversibleConfirmDialog`. A change that
+   only a running lock makes irreversible goes through `ProtectionGuard.tighten`, which shows
+   `LockInDialog`; never save something stricter around it.
+
 ## Motion
 
 Short, calm, never playful (`Motion.SHORT` 150 ms, `MEDIUM` 260 ms, `LONG` 700 ms).

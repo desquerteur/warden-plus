@@ -68,6 +68,17 @@ Main switch **off** for all of these.
 - [ ] Restart the phone (power menu), don't open Warden+: both are still blocked.
 - [ ] With Tailscale on and *Browser mode* on: the website gets the block screen in Samsung Internet / Chrome.
 
+### 9. Two-minute check on the Fold (issues #9, #10)
+Phone on USB with USB debugging on, then in the project folder:
+`powershell -ExecutionPolicy Bypass -File scripts\fold-check.ps1`
+It reads protection state, the device-owner blockers (accounts, extra users, Auto Blocker) and asks
+six y/n questions (widget, cover screen, fold/unfold, pop-up, mobile data, Active apps → Stop).
+It changes nothing and saves `fold-check-<date>.txt` to paste into #10.
+
+### 10. "This can't be undone" while locked (0.5.1, issue #5)
+- Protection → Locked until → 1 h → Lock.
+- Add a website. ✅ "This can't be undone … locked until …" appears. Cancel adds nothing; Continue adds it.
+
 ## Report back
 Note which feeds detected correctly (and paste any `resource-id`s that need adding), whether
 DoH bypassed the block in your browser, and anything that didn't behave — those become the

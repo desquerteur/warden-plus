@@ -161,7 +161,7 @@ fun ProtectionScreen(vm: WardenViewModel, onBack: () -> Unit, onOpenSetup: () ->
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = gutter, end = gutter, bottom = gutter),
             verticalArrangement = Arrangement.spacedBy(CardSpacing),
         ) {
-            IntroText("Makes it harder to weaken blocking on impulse. Adding or tightening always works right away.")
+            IntroText("Makes it harder to weaken blocking on impulse. Adding or tightening always works; while a lock runs, Warden+ asks first, because you can't take it back.")
 
             SectionHeader("Block protection")
             SectionCard(null) {
@@ -348,7 +348,10 @@ fun ProtectionScreen(vm: WardenViewModel, onBack: () -> Unit, onOpenSetup: () ->
                 Text(
                     "Android will ask to make Warden+ a device admin, so it can't be uninstalled or " +
                         "force-stopped while blocking is active. Warden+ uses this for nothing else — it " +
-                        "can't read your data or lock your phone. Turning it off later is protected too.",
+                        "can't read your data or lock your phone. Turning it off later is protected too." +
+                        if (mode == ProtectionMode.LOCKED) {
+                            "\n\nThis can't be undone before ${vm.whenText(protection.lockedUntil)}: Block protection is locked until then."
+                        } else "",
                 )
             },
             confirmButton = {

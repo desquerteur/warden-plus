@@ -7,6 +7,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.warden.blocker.MainActivity
 import com.warden.blocker.block.Verdict
+import com.warden.blocker.wardenContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +42,8 @@ class GrayModeTileService : TileService() {
                 return@launch
             }
             val verdict = GrayMode.requestConfig(applicationContext, config.copy(enabled = !config.enabled))
-            if (verdict == Verdict.NeedsPin) openApp() // the app shows the PIN dialog for this request
+            // The app shows the PIN dialog, or "This can't be undone" while a lock runs.
+            if (verdict == Verdict.NeedsPin || applicationContext.wardenContainer.protection.lockInRequest.value != null) openApp()
             refreshTile()
         }
     }

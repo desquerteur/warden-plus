@@ -5,12 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.warden.blocker.allow.AllowConfig
 import com.warden.blocker.allow.AllowEdit
-import com.warden.blocker.allow.AllowPolicy
 import com.warden.blocker.allow.AllowScope
 import com.warden.blocker.allow.AppCategory
 import com.warden.blocker.allow.CategorizedApp
 import com.warden.blocker.allow.ListMode
-import com.warden.blocker.block.ProtectedChange
 import com.warden.blocker.data.DomainInput
 import com.warden.blocker.usage.AppsHelper
 import com.warden.blocker.wardenContainer
@@ -77,17 +75,8 @@ class AllowViewModel(app: Application) : AndroidViewModel(app) {
             ?: AppsHelper.labelFor(getApplication(), packageName)
 
     /**
-     * Tightening applies at once; a loosening goes through Block protection (PIN, a wait with
+     * Tightening applies at once (while a lock runs it asks first); a loosening goes through Block protection (PIN, a wait with
      * "Pending …" on Home, or refused while locked) like every other weakening.
      */
-    private fun change(edit: AllowEdit) = viewModelScope.launch {
-        var loosens = false
-        // Decided inside the update, so nothing changed in between can turn a loosening into a "tightening".
-        container.allowStore.update { current ->
-            val updated = edit.applyTo(current)
-            loosens = AllowPolicy.loosenings(current, updated).isNotEmpty()
-            if (loosens) current else updated
-        }
-        if (loosens) container.protection.request(ProtectedChange.LoosenAllow(edit))
-    }
+    private fun change(edit: AllowEdit) = viewModelScope.launch { container.protection.changeAllow(edit) }
 }

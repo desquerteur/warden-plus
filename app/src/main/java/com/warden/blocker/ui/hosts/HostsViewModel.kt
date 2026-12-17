@@ -31,17 +31,22 @@ class HostsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.ensureLoaded() }
     }
 
-    fun importFile(uri: Uri) = launchImport { repo.importFile(uri) }
+    fun importFile(uri: Uri) = add("The sites in this file") { repo.importFile(uri) }
 
-    fun addUrl(url: String) = launchImport { repo.addUrl(url) }
+    fun addUrl(url: String) = add("The sites on this list") { repo.addUrl(url) }
 
-    fun addTemplate(template: HostsTemplate) = launchImport { repo.addUrl(template.url, template.name) }
+    fun addTemplate(template: HostsTemplate) = add("The sites on “${template.name}”") { repo.addUrl(template.url, template.name) }
+
+    /** A new list is asked about first while a lock runs: it couldn't be removed again before that ends. */
+    private fun add(what: String, block: suspend () -> Result<HostsSource>) = viewModelScope.launch {
+        guard.tighten("$what will be blocked") { launchImport(block) }
+    }
 
     fun refresh(source: HostsSource) = launchImport { repo.refresh(source.id) }
 
     /** Switching a list off goes through Block protection (PIN, a wait or a lock). */
     fun setEnabled(source: HostsSource, enabled: Boolean) = viewModelScope.launch {
-        if (enabled) repo.setEnabled(source.id, true)
+        if (enabled) guard.tighten("The sites on “${source.name}” will be blocked") { repo.setEnabled(source.id, true) }
         else guard.request(ProtectedChange.DisableHostsList(source.id, source.name))
     }
 

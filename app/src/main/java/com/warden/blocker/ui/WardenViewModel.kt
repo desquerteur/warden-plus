@@ -8,6 +8,7 @@ import com.warden.blocker.block.BlockProtection
 import com.warden.blocker.block.PendingChange
 import com.warden.blocker.block.ProtectedChange
 import com.warden.blocker.block.RelatedDomains
+import com.warden.blocker.block.ProtectionMode
 import com.warden.blocker.block.ProtectionSettings
 import com.warden.blocker.data.BlockType
 import com.warden.blocker.data.BlockedItem
@@ -19,6 +20,7 @@ import com.warden.blocker.hosts.HostsSource
 import com.warden.blocker.security.PinHasher
 import com.warden.blocker.security.PinResult
 import com.warden.blocker.system.FocusEndWorker
+import com.warden.blocker.system.LockInRequest
 import com.warden.blocker.time.TrustedClock
 import com.warden.blocker.vpn.VpnController
 import com.warden.blocker.vpn.WardenVpnService
@@ -60,7 +62,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.alwaysOn.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     fun setAlwaysOn(value: Boolean) = viewModelScope.launch {
-        if (value) container.settings.setAlwaysOn(true)
+        if (value) protectionGuard.tighten("“Always on” will be switched on") { container.settings.setAlwaysOn(true) }
         else protectionGuard.request(ProtectedChange.SettingOff(ProtectedChange.Setting.ALWAYS_ON))
     }
 
@@ -68,7 +70,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.blockDoh.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun setBlockDoh(value: Boolean) = viewModelScope.launch {
-        if (value) container.settings.setBlockDoh(true)
+        if (value) protectionGuard.tighten("“Block DNS-over-HTTPS” will be switched on") { container.settings.setBlockDoh(true) }
         else protectionGuard.request(ProtectedChange.SettingOff(ProtectedChange.Setting.BLOCK_DOH))
     }
 
@@ -76,7 +78,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.blockNotifications.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun setBlockNotifications(value: Boolean) = viewModelScope.launch {
-        if (value) container.settings.setBlockNotifications(true)
+        if (value) protectionGuard.tighten("“Block notifications” will be switched on") { container.settings.setBlockNotifications(true) }
         else protectionGuard.request(ProtectedChange.SettingOff(ProtectedChange.Setting.BLOCK_NOTIFICATIONS))
     }
     val hasPin: StateFlow<Boolean> =
@@ -111,6 +113,12 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelPinRequest() = protectionGuard.cancelPinRequest()
     fun cancelPending(id: Long) = viewModelScope.launch { protectionGuard.cancelPending(id) }
 
+    /** Something stricter that a running lock makes irreversible (asked by the main screen, #5). */
+    val lockInRequest: StateFlow<LockInRequest?> = protectionGuard.lockInRequest
+
+    fun confirmLockIn() = viewModelScope.launch { protectionGuard.confirmLockIn() }
+    fun cancelLockIn() = protectionGuard.cancelLockIn()
+
     /** "15:40" or "Fri 18:00". */
     fun whenText(at: Long): String = protectionGuard.whenText(at)
 
@@ -122,23 +130,44 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         val capped = new.copy(lockedUntil = new.lockedUntil.coerceAtMost(BlockProtection.maxLockedUntil(now)))
         if (BlockProtection.protectionChangeLoosens(container.settings.protection.first(), capped, now)) {
             protectionGuard.request(ProtectedChange.SetProtection(capped))
-        } else {
-            container.settings.setProtection(capped)
+        } else if (BlockProtection.effectiveMode(capped, now) == ProtectionMode.LOCKED) {
+            container.settings.setProtection(capped) // the Protection page already asked "This can't be undone"
+        } else if (BlockProtection.protectionChangeLoosens(capped, container.settings.protection.first(), now)) {
+            protectionGuard.tighten("Block protection will be stricter") { container.settings.setProtection(capped) }
         }
     }
 
     /** Sets a first PIN (only called when there is none), then switches to PIN mode. */
     fun setPinAndProtection(pin: String, new: ProtectionSettings) = viewModelScope.launch {
         val salt = PinHasher.newSalt()
-        container.settings.setPin(PinHasher.hash(pin, salt), salt)
-        changeProtection(new)
+        val hash = PinHasher.hash(pin, salt)
+        protectionGuard.tighten("Your PIN will be set and protect your blocks") {
+            container.settings.setPin(hash, salt)
+            val old = container.settings.protection.first()
+            if (!BlockProtection.protectionChangeLoosens(old, new, TrustedClock.now())) container.settings.setProtection(new)
+            else protectionGuard.request(ProtectedChange.SetProtection(new))
+        }
     }
 
-    /** Begin a focus session that forces blocking on for [minutes]. */
+    /** Begin a focus session that forces blocking on for [minutes]; the activity then starts the filter. */
     fun startFocus(minutes: Int, strict: Boolean) = viewModelScope.launch {
-        val endsAt = TrustedClock.now() + minutes * 60_000L
-        container.settings.startFocus(endsAt, strict)
-        FocusEndWorker.schedule(getApplication(), minutes * 60_000L)
+        suspend fun start() {
+            container.settings.startFocus(TrustedClock.now() + minutes * 60_000L, strict)
+            FocusEndWorker.schedule(getApplication(), minutes * 60_000L)
+            _filterConsentNeeded.emit(Unit)
+        }
+        // A strict session has just been confirmed on its card ("This can't be undone").
+        if (strict) start() else protectionGuard.tighten("A focus session of $minutes min will start") { start() }
+    }
+
+    private val _enableBlocking = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Switching blocking on was decided: the activity asks for the VPN permission and does it. */
+    val enableBlocking: SharedFlow<Unit> = _enableBlocking.asSharedFlow()
+
+    fun turnOnBlocking() = viewModelScope.launch {
+        if (container.settings.masterEnabled.first()) _enableBlocking.emit(Unit) // "Try again": nothing gets stricter
+        else protectionGuard.tighten("Blocking will be switched on") { _enableBlocking.emit(Unit) }
     }
 
     /** Ending early is a weakening (a strict session can't be ended at all). */
@@ -148,10 +177,9 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
     fun turnOffBlocking() = viewModelScope.launch { protectionGuard.request(ProtectedChange.TurnOffBlocking) }
 
     fun setFeatureEnabled(key: String, enabled: Boolean) = viewModelScope.launch {
-        if (enabled) container.settings.setFeatureEnabled(key, true)
-        else protectionGuard.request(
-            ProtectedChange.DisableFeedBlock(key, FeatureCatalog.ALL.find { it.key == key }?.label ?: key),
-        )
+        val label = FeatureCatalog.ALL.find { it.key == key }?.label ?: key
+        if (enabled) protectionGuard.tighten("$label will be blocked") { container.settings.setFeatureEnabled(key, true) }
+        else protectionGuard.request(ProtectedChange.DisableFeedBlock(key, label))
     }
 
     /** Record a protected day for the focus streak, once per open while blocking is on. */
@@ -170,8 +198,8 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
     private val _filterConsentNeeded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /**
-     * An "Always blocked" website was saved, but Android's VPN permission was never given: the
-     * activity asks for it. (With the permission FilterKeeper starts the filter by itself.)
+     * A focus session started, or an "Always blocked" website was saved without Android's VPN
+     * permission: the activity asks for it if needed and starts the filter.
      */
     val filterConsentNeeded: SharedFlow<Unit> = _filterConsentNeeded.asSharedFlow()
 
@@ -196,9 +224,12 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
                 ?: BlockedItem(
                     type = BlockType.WEBSITE, value = clean, label = clean, createdAt = TrustedClock.now(), alwaysBlocked = always,
                 )
-            if (existing != null && item != existing) container.repository.updateItem(item)
-            _justAdded.value = existing?.id ?: container.repository.addItem(item)
-            askForFilterIfNeeded(item)
+            if (item == existing) { _justAdded.value = existing.id; return@launch }
+            protectionGuard.tighten("$clean will be " + if (always) "always blocked" else "blocked") {
+                if (existing != null) container.repository.updateItem(item)
+                _justAdded.value = existing?.id ?: container.repository.addItem(item)
+                askForFilterIfNeeded(item)
+            }
         }
         return true
     }
@@ -206,16 +237,18 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
     /** New apps default to a mindful PAUSE (ScreenZen-style), not a hard block. */
     fun addApp(packageName: String, label: String, always: Boolean = false) = viewModelScope.launch {
         if (container.repository.findApp(packageName) != null) return@launch
-        _justAdded.value = container.repository.addItem(
-            BlockedItem(
-                type = BlockType.APP,
-                value = packageName,
-                label = label,
-                createdAt = TrustedClock.now(),
-                interceptMode = InterceptMode.PAUSE,
-                alwaysBlocked = always,
-            ),
-        )
+        protectionGuard.tighten("$label will be " + if (always) "always blocked" else "blocked") {
+            _justAdded.value = container.repository.addItem(
+                BlockedItem(
+                    type = BlockType.APP,
+                    value = packageName,
+                    label = label,
+                    createdAt = TrustedClock.now(),
+                    interceptMode = InterceptMode.PAUSE,
+                    alwaysBlocked = always,
+                ),
+            )
+        }
     }
 
     /** Website entries whose image / video domains are not blocked ([RelatedDomains]). */
@@ -225,7 +258,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
     /** Blocking the related domains again is immediate; leaving them out is a loosening. */
     fun setRelatedBlocked(item: BlockedItem, blocked: Boolean) = viewModelScope.launch {
         val domain = RelatedDomains.normalize(item.value)
-        if (blocked) container.settings.setRelatedOff(domain, false)
+        if (blocked) protectionGuard.tighten("Pictures and videos of ${item.label} will be blocked") { container.settings.setRelatedOff(domain, false) }
         else protectionGuard.request(ProtectedChange.RelatedOff(domain, item.label))
     }
 
@@ -237,8 +270,19 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         if (BlockProtection.itemEditLoosens(old, item)) {
             protectionGuard.request(ProtectedChange.UpdateItem(item, disables = old.enabled && !item.enabled))
         } else {
-            container.repository.updateItem(item)
-            askForFilterIfNeeded(item)
+            suspend fun save() {
+                container.repository.updateItem(item)
+                askForFilterIfNeeded(item)
+            }
+            // Stricter = the way back would be a loosening; a new pause text alone is neither.
+            if (!BlockProtection.itemEditLoosens(item, old)) save()
+            else protectionGuard.tighten(
+                "${item.label} will be " + when {
+                    !old.enabled -> "blocked"
+                    item.alwaysBlocked && !old.alwaysBlocked -> "always blocked"
+                    else -> "blocked more strictly"
+                },
+            ) { save() }
         }
     }
 
@@ -251,6 +295,10 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         val old = if (schedule.id == 0L) null else schedules.value.find { it.id == schedule.id }
         if (old != null && BlockProtection.scheduleEditLoosens(old, schedule)) {
             protectionGuard.request(ProtectedChange.UpdateSchedule(schedule, disables = old.enabled && !schedule.enabled))
+        } else if (old == null || BlockProtection.scheduleEditLoosens(schedule, old)) {
+            protectionGuard.tighten("Schedule “${schedule.name}” will " + if (old == null) "be added" else "block more") {
+                container.repository.addSchedule(schedule)
+            }
         } else {
             container.repository.addSchedule(schedule)
         }
@@ -272,7 +320,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         val salt = PinHasher.newSalt()
         val hash = PinHasher.hash(pin, salt)
         if (container.settings.hasPin.first()) protectionGuard.request(ProtectedChange.ChangePin(hash, salt))
-        else container.settings.setPin(hash, salt)
+        else protectionGuard.tighten("Your PIN will be set") { container.settings.setPin(hash, salt) }
     }
 
     /** PIN mode goes with it (see ProtectionGuard.apply). */

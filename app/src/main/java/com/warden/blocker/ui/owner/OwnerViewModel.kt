@@ -12,6 +12,7 @@ import com.warden.blocker.owner.OwnerPolicy
 import com.warden.blocker.owner.OwnerPrefs
 import com.warden.blocker.owner.OwnerSync
 import com.warden.blocker.owner.OwnerSyncWorker
+import com.warden.blocker.owner.title
 import com.warden.blocker.time.TrustedClock
 import com.warden.blocker.wardenContainer
 import kotlinx.coroutines.Dispatchers
@@ -59,8 +60,13 @@ class OwnerViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Only ever adds rules (see [setPolicy] for switching one off). */
     private fun setPolicies(wanted: Set<OwnerPolicy>) = viewModelScope.launch {
-        prefs.setPolicies(prefs.policies.value + wanted)
-        sync()
+        val new = wanted - prefs.policies.value
+        if (new.isEmpty()) return@launch
+        val what = new.singleOrNull()?.let { "“${it.title}” will be switched on" } ?: "${new.size} rules will be switched on"
+        protection.tighten(what) {
+            prefs.setPolicies(prefs.policies.value + new)
+            sync()
+        }
     }
 
     private fun sync() = viewModelScope.launch {

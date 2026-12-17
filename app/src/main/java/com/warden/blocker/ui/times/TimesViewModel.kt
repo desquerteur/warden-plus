@@ -9,6 +9,9 @@ import com.warden.blocker.hosts.HostsSource
 import com.warden.blocker.system.FocusEndWorker
 import com.warden.blocker.time.TrustedClock
 import com.warden.blocker.wardenContainer
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -24,9 +27,10 @@ class TimesViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Force blocking on until [endsAt] (like a focus session with a fixed end). Moving a running
      * block's end later always works; moving it earlier is a loosening. A strict block stays
-     * strict when extended. [onStarted] runs once it is saved (Home then makes sure the VPN runs).
+     * strict when extended. [started] fires once it is saved. While a lock runs it asks first;
+     * [confirmed]: the card has just asked that itself (a strict block).
      */
-    fun blockUntil(endsAt: Long, strict: Boolean, onStarted: () -> Unit) = viewModelScope.launch {
+    fun blockUntil(endsAt: Long, strict: Boolean, confirmed: Boolean = false) = viewModelScope.launch {
         val now = TrustedClock.now()
         if (endsAt <= now) return@launch
         val settings = container.settings
@@ -36,16 +40,28 @@ class TimesViewModel(app: Application) : AndroidViewModel(app) {
             container.protection.request(ProtectedChange.ShortenBlockUntil(endsAt))
             return@launch
         }
-        settings.startFocus(endsAt, strict || (running && settings.focusStrict.first()))
-        FocusEndWorker.schedule(getApplication(), endsAt - now)
-        onStarted()
+        if (running && endsAt == currentEnd) return@launch
+        suspend fun start() {
+            settings.startFocus(endsAt, strict || (running && settings.focusStrict.first()))
+            FocusEndWorker.schedule(getApplication(), endsAt - TrustedClock.now())
+            _started.emit(Unit)
+        }
+        if (confirmed) start()
+        else container.protection.tighten("Blocking will stay on until ${container.protection.whenText(endsAt)}") { start() }
     }
+
+    private val _started = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** A block was started or extended: Home makes sure the VPN runs. */
+    val started: SharedFlow<Unit> = _started.asSharedFlow()
 
     fun setListSpan(source: HostsSource, from: Long?, until: Long?) = viewModelScope.launch {
         if (TimeWindows.spanLoosens(source.activeFrom, source.activeUntil, from, until)) {
             container.protection.request(ProtectedChange.SetListSpan(source.id, source.name, from, until))
-        } else {
-            container.hostsLists.setActiveSpan(source.id, from, until)
+        } else if (TimeWindows.spanLoosens(from, until, source.activeFrom, source.activeUntil)) {
+            container.protection.tighten("List “${source.name}” will be blocked for longer") {
+                container.hostsLists.setActiveSpan(source.id, from, until)
+            }
         }
     }
 }

@@ -58,6 +58,7 @@ import com.warden.blocker.ui.BlocklistScreen
 import com.warden.blocker.ui.FeaturesScreen
 import com.warden.blocker.ui.HomeScreen
 import com.warden.blocker.ui.LocalMotion
+import com.warden.blocker.ui.LockInDialog
 import com.warden.blocker.ui.Motion
 import com.warden.blocker.ui.LocalTabReselected
 import com.warden.blocker.ui.navEnter
@@ -165,14 +166,13 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun toggleBlocking(enabled: Boolean) {
-                    if (enabled) withVpn(AfterConsent.ENABLE_BLOCKING)
+                    if (enabled) vm.turnOnBlocking() // asks first while a lock would make it irreversible
                     else vm.turnOffBlocking() // Block protection may ask for the PIN, wait, or refuse
                 }
 
-                fun startFocus(minutes: Int, strict: Boolean) {
-                    vm.startFocus(minutes, strict)
-                    withVpn(AfterConsent.START_FILTER)
-                }
+                // Events, not callbacks: the "can't be undone" dialog may be answered after the
+                // activity was recreated (folding the phone while it is open).
+                LaunchedEffect(Unit) { vm.enableBlocking.collect { withVpn(AfterConsent.ENABLE_BLOCKING) } }
 
                 // The Quick Settings tile sends people here when the VPN still needs consent.
                 LaunchedEffect(enableRequested) {
@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // An "Always blocked" website needs the filter even with the main switch off.
+                // A focus session or an "Always blocked" website needs the filter even with the main switch off.
                 LaunchedEffect(Unit) { vm.filterConsentNeeded.collect { withVpn(AfterConsent.START_FILTER) } }
 
                 // Retry from Home: same consent flow; with the main switch off only a focus session
@@ -201,7 +201,7 @@ class MainActivity : ComponentActivity() {
                 fun cancelFocus() { vm.cancelFocus() }
 
                 WardenScaffold(
-                    vm, ::toggleBlocking, ::startFocus, ::cancelFocus, ::retryVpn,
+                    vm, ::toggleBlocking, { minutes, strict -> vm.startFocus(minutes, strict) }, ::cancelFocus, ::retryVpn,
                     openSetup = openSetupRequested,
                     onSetupOpened = { openSetupRequested = false },
                 )
@@ -337,6 +337,11 @@ private fun WardenScaffold(
             onSuccess = { vm.confirmPinRequest() },
             onDismiss = { vm.cancelPinRequest() },
         )
+    }
+    // Anything stricter while a lock runs: any screen's change lands here, because it can't be undone (#5).
+    val lockIn by vm.lockInRequest.collectAsStateWithLifecycle()
+    lockIn?.let { request ->
+        LockInDialog(request, vm::whenText, onConfirm = { vm.confirmLockIn() }, onDismiss = { vm.cancelLockIn() })
     }
     // First start after installing: straight into the setup wizard.
     AutoOpenSetupWizard {

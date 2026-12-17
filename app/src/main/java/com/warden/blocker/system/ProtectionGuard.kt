@@ -4,6 +4,8 @@ import android.content.Context
 import android.text.format.DateFormat
 import android.widget.Toast
 import com.warden.blocker.AppContainer
+import com.warden.blocker.allow.AllowEdit
+import com.warden.blocker.allow.AllowPolicy
 import com.warden.blocker.block.BlockProtection
 import com.warden.blocker.block.Loosening
 import com.warden.blocker.block.PendingChange
@@ -31,6 +33,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
+ * Something stricter that can't be taken back before [lock] ends, waiting for the user's "Continue".
+ * [what] is a full sentence without the full stop ("example.com will be blocked").
+ */
+class LockInRequest(val what: String, val lock: Verdict.Locked, internal val apply: suspend () -> Unit)
+
+/**
  * The one gate every weakening goes through ([request]): it asks [BlockProtection] and then
  * applies the change, asks for the PIN, queues it ("Delay") or refuses it ("Locked"), with a
  * short message saying which. Queued changes are applied by [PendingChangesWorker].
@@ -41,6 +49,11 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
 
     /** A change waiting for the PIN; the app's main screen shows the PIN dialog for it. */
     val pinRequest: StateFlow<ProtectedChange?> = _pinRequest.asStateFlow()
+
+    private val _lockInRequest = MutableStateFlow<LockInRequest?>(null)
+
+    /** A tightening a running lock would make irreversible; the main screen asks before it happens (#5). */
+    val lockInRequest: StateFlow<LockInRequest?> = _lockInRequest.asStateFlow()
 
     /** After the PIN was entered, further weakenings pass without asking again for a short while. */
     @Volatile private var pinGraceUntil = 0L
@@ -76,6 +89,42 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
             is Verdict.Locked -> toast(lockedMessage(verdict))
         }
         return verdict
+    }
+
+    /**
+     * The gate for everything that makes blocking *stricter*: runs [apply] at once, or — while a lock
+     * runs — asks first, because it could not be undone until the lock ends. [apply] may run later,
+     * after the screen was recreated, so it must not hold on to an activity.
+     */
+    suspend fun tighten(what: String, apply: suspend () -> Unit) {
+        val lock = BlockProtection.lockNow(state(), TrustedClock.now())
+        if (lock == null) apply() else _lockInRequest.value = LockInRequest(what, lock, apply)
+    }
+
+    suspend fun confirmLockIn() {
+        val request = _lockInRequest.value ?: return
+        _lockInRequest.value = null
+        request.apply()
+    }
+
+    fun cancelLockIn() { _lockInRequest.value = null }
+
+    /** "Allow only" and categories: weaker goes through [request], stricter through [tighten]. */
+    suspend fun changeAllow(edit: AllowEdit) {
+        val locked = BlockProtection.lockNow(state(), TrustedClock.now()) != null
+        var loosens = false
+        var tightens = false
+        // Decided inside the update, so nothing changed in between can turn a loosening into a "tightening".
+        c.allowStore.update { current ->
+            val updated = edit.applyTo(current)
+            loosens = AllowPolicy.loosenings(current, updated).isNotEmpty()
+            tightens = AllowPolicy.loosenings(updated, current).isNotEmpty()
+            if (loosens || (tightens && locked)) current else updated
+        }
+        when {
+            loosens -> request(ProtectedChange.LoosenAllow(edit))
+            tightens && locked -> tighten(edit.describe()) { c.allowStore.update(edit::applyTo) }
+        }
     }
 
     /** Call after any correct PIN entry (unlocking Settings counts too). */

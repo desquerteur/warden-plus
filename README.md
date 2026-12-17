@@ -73,7 +73,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 | --- | --- | --- |
 | Website blocking (DNS filter) | Working; re-arms after update, reboot and schedule start | Emulator acceptance runs 0.3.0–0.3.5; verify on more phones |
 | App blocking (accessibility) | Working; home-screen widgets never trigger a block | Emulator runs; Samsung widget behaviour to confirm on a real Fold 4 |
-| Hosts lists | StevenBlack Unified (77,758 domains) blocks `doubleclick.net`, keeps `wikipedia.org` | Emulator run 0.3.0 |
+| Hosts lists | StevenBlack Unified (77,758 domains) blocks `doubleclick.net`, keeps `wikipedia.org`; hagezi Pro (230,105 domains) loads in about 20 s | Emulator runs 0.3.0, 0.4.3 |
 | Schedules, *Block until*, one-time blocks | Minute-accurate start and end | Emulator runs 0.3.0, 0.3.4; DST/time-zone changes only unit-tested |
 | *Always blocked* entries | Stay blocked with the main switch off, after a reboot and after an update | Emulator run 0.5.0 |
 | Allow only & categories | Working, incl. automatic blocking of newly installed games | Emulator run 0.3.0 |
@@ -89,7 +89,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 - [ ] **Real-phone acceptance on a Galaxy Z Fold 4:** Samsung search-bar widget, *Active apps → Stop*, *Never sleeping apps*, cover and inner display, dark mode.
 - [ ] **Device owner with real accounts:** document the account sign-out / sign-in round trip on Samsung One UI.
 - [ ] **Re-enable CI releases** once the GitHub Actions account issue is resolved.
-- [ ] **More hosts presets and import formats.**
+- [x] **More hosts presets and import formats:** OISD, hagezi tiers, plain-domain and AdBlock lists (0.4.3).
 
 ## Screenshot gallery
 
@@ -135,7 +135,7 @@ New installs open a **setup wizard** that walks through everything Warden+ needs
 
 | Level | What it does | Setup |
 | --- | --- | --- |
-| **Block protection** | Loosening a block (switching off, deleting, shortening a time, ending focus early, weakening protection itself) needs your PIN, waits 15 min / 1 h / 24 h, or is impossible until a date. Tightening always works at once. | *Settings → Protection* |
+| **Block protection** | Loosening a block (switching off, deleting, shortening a time, ending focus early, weakening protection itself) needs your PIN, waits 15 min / 1 h / 24 h, or is impossible until a date. Tightening always works; while a lock or a strict focus session runs, Warden+ asks first ("This can't be undone"), because you can't take it back before it ends. | *Settings → Protection* |
 | **Force-stop protection** | Device admin greys out *Force stop* and blocks uninstall; battery exemption and always-on VPN keep Warden+ running; interruptions are noticed and counted. | Checklist on the Protection page |
 | **Settings guard** (opt-in) | Shows a clear warning and keeps a count when you open the pages that would switch Warden+ off; notices manual clock changes. It warns – it does not block. | *Settings → Protection* |
 | **VPN bypass protection** | Another VPN app would push the website filter out (Android allows one VPN). Blocks VPN apps ("Trust" one you need, e.g. Tailscale), adds a VPN/proxy/DoH bypass list (hagezi, GPL-3.0), alerts at once with **Restore** when another VPN takes over, warns about Private DNS, and **Browser mode** blocks sites in browsers while a trusted VPN runs. | Settings → Protection; with Tailscale: [docs/TAILSCALE.md](docs/TAILSCALE.md) |

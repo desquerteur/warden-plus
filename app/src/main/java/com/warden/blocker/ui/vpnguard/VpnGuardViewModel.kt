@@ -10,7 +10,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.warden.blocker.allow.AllowConfig
 import com.warden.blocker.allow.AllowEdit
-import com.warden.blocker.allow.AllowPolicy
 import com.warden.blocker.allow.AppCategories
 import com.warden.blocker.allow.AppCategory
 import com.warden.blocker.allow.VpnApps
@@ -97,32 +96,24 @@ class VpnGuardViewModel(app: Application) : AndroidViewModel(app) {
     fun setBypassList(on: Boolean) = viewModelScope.launch {
         val list = bypassList.value
         when {
-            on && list == null -> {
+            on && list == null -> c.protection.tighten("VPN & proxy sites will be blocked") {
                 _downloading.value = true
                 c.hostsLists.addUrl(HostsTemplates.VPN_BYPASS_URL, HostsTemplates.VPN_BYPASS_NAME)
                     .onFailure { _message.value = "Couldn't download the list: ${it.message}" }
                 _downloading.value = false
             }
-            on -> c.hostsLists.setEnabled(list!!.id, true)
+            on -> c.protection.tighten("VPN & proxy sites will be blocked") { c.hostsLists.setEnabled(list!!.id, true) }
             list != null && list.enabled -> c.protection.request(ProtectedChange.DisableHostsList(list.id, list.name))
         }
     }
 
     fun setBrowserMode(on: Boolean) = viewModelScope.launch {
-        if (on) c.settings.setBrowserMode(true)
+        if (on) c.protection.tighten("“Browser mode” will be switched on") { c.settings.setBrowserMode(true) }
         else c.protection.request(ProtectedChange.SettingOff(ProtectedChange.Setting.BROWSER_MODE))
     }
 
     fun clearMessage() { _message.value = null }
 
     /** Same rule as the categories screen: tightening at once, loosening through Block protection. */
-    private fun change(edit: AllowEdit) = viewModelScope.launch {
-        var loosens = false
-        c.allowStore.update { current ->
-            val updated = edit.applyTo(current)
-            loosens = AllowPolicy.loosenings(current, updated).isNotEmpty()
-            if (loosens) current else updated
-        }
-        if (loosens) c.protection.request(ProtectedChange.LoosenAllow(edit))
-    }
+    private fun change(edit: AllowEdit) = viewModelScope.launch { c.protection.changeAllow(edit) }
 }

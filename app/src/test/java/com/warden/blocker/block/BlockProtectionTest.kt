@@ -4,6 +4,7 @@ import com.warden.blocker.data.BlockType
 import com.warden.blocker.data.BlockedItem
 import com.warden.blocker.data.InterceptMode
 import com.warden.blocker.data.Schedule
+import com.warden.blocker.ui.lockInText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,6 +50,56 @@ class BlockProtectionTest {
     @Test fun lockedRefusesEverythingUntilTheEnd() {
         val until = now + 5 * hour
         every(state(ProtectionMode.LOCKED, lockedUntil = until, hasPin = true), Verdict.Locked(until, byFocus = false))
+    }
+
+    // --- tightening while a lock runs (#5) ---
+
+    @Test fun onlyALockMakesATighteningIrreversible() {
+        assertEquals(null, BlockProtection.lockNow(state(), now))
+        assertEquals(null, BlockProtection.lockNow(state(ProtectionMode.PIN, hasPin = true), now))
+        assertEquals(null, BlockProtection.lockNow(state(ProtectionMode.DELAY), now))
+        assertEquals(null, BlockProtection.lockNow(state(focusEndsAt = now + hour), now)) // not strict: can be ended
+        assertEquals(
+            Verdict.Locked(now + hour, byFocus = false),
+            BlockProtection.lockNow(state(ProtectionMode.LOCKED, lockedUntil = now + hour), now),
+        )
+        assertEquals(
+            Verdict.Locked(now + hour, byFocus = true),
+            BlockProtection.lockNow(state(focusEndsAt = now + hour, focusStrict = true), now),
+        )
+    }
+
+    @Test fun anEndedLockAsksNothing() {
+        assertEquals(null, BlockProtection.lockNow(state(ProtectionMode.LOCKED, lockedUntil = now), now))
+        assertEquals(null, BlockProtection.lockNow(state(focusEndsAt = now, focusStrict = true), now))
+    }
+
+    @Test fun withTwoLocksTheLaterEndCounts() {
+        fun both(lock: Long, focus: Long) =
+            BlockProtection.lockNow(state(ProtectionMode.LOCKED, lockedUntil = lock, focusEndsAt = focus, focusStrict = true), now)
+        assertEquals(Verdict.Locked(now + 5 * hour, byFocus = false), both(now + 5 * hour, now + hour))
+        assertEquals(Verdict.Locked(now + 5 * hour, byFocus = true), both(now + hour, now + 5 * hour))
+    }
+
+    /** The screens ask when the way back would be refused: that is [BlockProtection.itemEditLoosens] reversed. */
+    @Test fun stricterEditsAreRecognisedByTheirWayBack() {
+        val item = BlockedItem(id = 1, type = BlockType.APP, value = "a", label = "A", interceptMode = InterceptMode.PAUSE)
+        fun tightens(new: BlockedItem) = BlockProtection.itemEditLoosens(new, item)
+        assertTrue(tightens(item.copy(alwaysBlocked = true)))
+        assertTrue(tightens(item.copy(interceptMode = InterceptMode.BLOCK)))
+        assertTrue(tightens(item.copy(openLimitPerDay = 3)))
+        assertTrue(BlockProtection.itemEditLoosens(item, item.copy(enabled = false)))
+        assertFalse(tightens(item.copy(customPrompt = "Why?")))
+        assertFalse(tightens(item))
+    }
+
+    @Test fun theWarningNamesTheReasonAndTheEnd() {
+        assertEquals(
+            "example.com will be blocked.\n\nBlock protection is locked until Fri 18:00. " +
+                "Before that you can't take this back – not even with your PIN. Continue?",
+            lockInText("example.com will be blocked", byFocus = false, until = "Fri 18:00"),
+        )
+        assertTrue(lockInText("A", byFocus = true, until = "15:40").contains("A strict focus session runs until 15:40."))
     }
 
     // --- time ---

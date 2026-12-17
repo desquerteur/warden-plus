@@ -60,6 +60,10 @@ fun SettingsGuardSection(modifier: Modifier = Modifier) {
         scope.launch { context.wardenContainer.protection.request(ProtectedChange.SettingOff(setting)) }
     }
 
+    fun tighten(what: String, apply: suspend () -> Unit) {
+        scope.launch { context.wardenContainer.protection.tighten(what, apply) }
+    }
+
     Card(modifier.fillMaxWidth()) {
         // Grows and shrinks smoothly when parts appear (switched on, update found, …).
         Column(Modifier.fillMaxWidth().animateContentSize(tween(Motion.MEDIUM)).padding(CardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,7 +94,7 @@ fun SettingsGuardSection(modifier: Modifier = Modifier) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = watchDateTime, onCheckedChange = { on ->
-                        if (on) scope.launch { store.setWatchDateTime(true) } else loosen(ProtectedChange.Setting.GUARD_DATE_TIME)
+                        if (on) tighten("“Settings guard: Also Date & time” will be switched on") { store.setWatchDateTime(true) } else loosen(ProtectedChange.Setting.GUARD_DATE_TIME)
                     })
                     Text("Also Date & time", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -134,7 +138,7 @@ fun SettingsGuardSection(modifier: Modifier = Modifier) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showConfirm = false; scope.launch { store.setEnabled(true) } }) { Text("Turn on") }
+                TextButton(onClick = { showConfirm = false; tighten("“Settings guard” will be switched on") { store.setEnabled(true) } }) { Text("Turn on") }
             },
             dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } },
         )

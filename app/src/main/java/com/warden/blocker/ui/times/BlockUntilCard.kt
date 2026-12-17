@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,8 @@ fun BlockUntilCard(
     var strict by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var confirmStrictAt by remember { mutableStateOf<Long?>(null) }
+    val currentOnStarted by rememberUpdatedState(onStarted)
+    LaunchedEffect(vm) { vm.started.collect { currentOnStarted() } }
 
     Card(Modifier.fillMaxWidth()) {
         AnimatedContent(
@@ -98,7 +101,7 @@ fun BlockUntilCard(
                     // Wraps on narrow screens (320dp fold cover display) instead of cutting buttons off.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         quickUntilChoices(now, zone, is24Hour).forEach { q ->
-                            OutlinedButton(onClick = { if (strict) confirmStrictAt = q.at else vm.blockUntil(q.at, false, onStarted) }) { Text(q.label) }
+                            OutlinedButton(onClick = { if (strict) confirmStrictAt = q.at else vm.blockUntil(q.at, false) }) { Text(q.label) }
                         }
                         OutlinedButton(onClick = { picking = true }) { Text("Pick date & time…") }
                     }
@@ -112,14 +115,14 @@ fun BlockUntilCard(
         IrreversibleConfirmDialog(
             what = "A strict block until ${dateTimeLabel(at, now, zone, is24Hour)} can't be ended early; the end can only be moved later.",
             confirmLabel = "Start strict",
-            onConfirm = { vm.blockUntil(at, true, onStarted) },
+            onConfirm = { vm.blockUntil(at, true, confirmed = true) },
             onDismiss = { confirmStrictAt = null },
         )
     }
     if (picking) {
         BlockUntilDialog(
             initial = if (running) focusEndsAt else defaultUntil(now),
-            onConfirm = { at -> if (strict && !running) confirmStrictAt = at else vm.blockUntil(at, strict, onStarted) },
+            onConfirm = { at -> if (strict && !running) confirmStrictAt = at else vm.blockUntil(at, strict) },
             onDismiss = { picking = false },
         )
     }

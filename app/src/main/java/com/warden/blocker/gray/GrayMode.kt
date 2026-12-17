@@ -124,7 +124,8 @@ object GrayMode {
     }
 
     /**
-     * The one way to change the setting (card and tile): stricter or equal is saved at once,
+     * The one way to change the setting (card and tile): stricter or equal is saved at once (while
+     * a lock runs the app asks first, see ProtectionGuard.lockInRequest),
      * anything that weakens it goes through Block protection (PIN, a wait or a lock).
      */
     suspend fun requestConfig(context: Context, new: GrayModeConfig): Verdict {
@@ -134,8 +135,12 @@ object GrayMode {
         if (GrayModeLogic.loosens(old, new)) {
             return context.wardenContainer.protection.request(ProtectedChange.SetGrayMode(new))
         }
-        prefs.setConfig(new)
-        syncAndPlan(context)
+        suspend fun save() {
+            prefs.setConfig(new)
+            syncAndPlan(context)
+        }
+        if (!GrayModeLogic.loosens(new, old)) save()
+        else context.wardenContainer.protection.tighten(if (old.enabled) "Gray mode will cover more time" else "Gray mode will be switched on") { save() }
         return Verdict.Allow
     }
 

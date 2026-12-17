@@ -7,8 +7,10 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.warden.blocker.MainActivity
 import com.warden.blocker.R
+import com.warden.blocker.block.BlockProtection
 import com.warden.blocker.block.ProtectedChange
 import com.warden.blocker.block.Verdict
+import com.warden.blocker.time.TrustedClock
 import com.warden.blocker.vpn.VpnController
 import com.warden.blocker.wardenContainer
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +47,9 @@ class WardenTileService : TileService() {
     }
 
     private suspend fun turnOn() {
-        if (VpnController.consentIntent(this) != null) {
+        // While a lock runs, switching on can't be undone: the app says so first (#5).
+        val locked = BlockProtection.lockNow(applicationContext.wardenContainer.protection.state(), TrustedClock.now()) != null
+        if (locked || VpnController.consentIntent(this) != null) {
             // Consent not granted yet: the app asks for it and then turns blocking on by itself
             // (it used to just open, so nothing seemed to happen).
             openApp(enableBlocking = true)

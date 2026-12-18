@@ -29,12 +29,12 @@ object GuardAlerts {
         val notification = NotificationCompat.Builder(context, STATUS_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle("Settings guard is on – managed by Warden+")
-            .setContentText("You get a hint when a page that could switch Warden+ off is opened.")
+            .setContentText("Watches pages that could switch Warden+ off.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "You get a hint when a system page that could switch Warden+ off is opened " +
-                        "(its App info, Accessibility, Device admin, VPN). The page stays usable. " +
-                        "Turn it off in Warden+ → Settings → Protection → Settings guard.",
+                    "Warden+ watches system pages that could switch it off (its App info, Accessibility, " +
+                        "Device admin, VPN): a hint, or with Lock mode the page is closed. " +
+                        "Manage it in Warden+ → Settings → Protection → Settings guard.",
                 ),
             )
             .setOngoing(true)

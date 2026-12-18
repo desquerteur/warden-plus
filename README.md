@@ -60,7 +60,7 @@ Kotlin · Jetpack Compose · on-device DNS filter · Accessibility app blocking 
 | Website blocking | Manual domain list | + hosts lists (file/URL, StevenBlack presets, weekly refresh), "Allow only" for websites |
 | App blocking | Per-app block, mindful pause, limits | + "Allow only" mode, category blocking (games, social, video …), automatic blocking of new installs |
 | Times | Weekly schedules, focus sessions | + *Block until*, one-time blocks, date ranges, end date per entry; *Always blocked* per entry, independent of the main switch and schedules; clock & calendar pickers |
-| Protection | Strict mode with PIN, device admin | + Block protection (PIN / Delay / Locked until) for every loosening change, strict focus that can't be bypassed, force-stop protection checklist, settings guard (warn only), device-owner mode with emergency exit |
+| Protection | Strict mode with PIN, device admin | + Block protection (PIN / Delay / Locked until) for every loosening change, strict focus that can't be bypassed, force-stop protection checklist, settings guard (warn only, or opt-in Lock mode that closes the page), device-owner mode with emergency exit |
 | Reliability | – | Website filter re-arms itself after updates, reboots and schedule starts; widgets on the home screen never trigger the block screen; loop guard |
 | Onboarding | Setup screen | Setup wizard on first start, spotlight guides with path animations, *Restart guide* |
 | Statistics | Screen time & streak | Usage dashboard: day/week/month, bar and ring charts, trends, block counters, per-app history |

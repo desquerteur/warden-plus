@@ -72,6 +72,13 @@ fun MaxProtectionSection(modifier: Modifier = Modifier, vm: OwnerViewModel = vie
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Before you start: back up what is in Secure Folder and Dual Messenger, then remove both. " +
+                        "Neither can be set up again until you remove Maximum protection.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error,
+                )
                 SelectionContainer {
                     Text(
                         DeviceOwnerManager.SET_OWNER_COMMAND,

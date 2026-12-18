@@ -90,6 +90,9 @@ Welche Konten und Profile noch da sind, sagt dir das Skript: `... set-device-own
 
 ## Schritt 5: Warden+ zum Device Owner machen
 
+> **Letzter Halt:** Sind die Daten aus dem Sicheren Ordner und aus Dual Messenger gesichert? Beide musst
+> du vorher entfernen, und sie lassen sich erst nach *Remove device owner* wieder einrichten.
+
 **Am einfachsten mit dem Skript** (prüft alles und erklärt jeden Fehler, verändert sonst nichts).
 Im Warden+-Projektordner in PowerShell:
 

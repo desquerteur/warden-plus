@@ -27,6 +27,9 @@ class SettingsGuardStore private constructor(private val context: Context) {
         val LAST_WARNED_AT = longPreferencesKey("guard_last_warned_at")
         val LAST_WARNED_TARGET = stringPreferencesKey("guard_last_warned_target")
         val WATCH_DATE_TIME = booleanPreferencesKey("guard_watch_date_time")
+        val LOCK_MODE = booleanPreferencesKey("guard_lock_mode")
+        val LOCK_EXIT_AT = longPreferencesKey("guard_lock_exit_at")
+        val CLOSED_COUNT = intPreferencesKey("guard_closed_count")
         val CLOCK_CHANGES = intPreferencesKey("clock_changes")
         val LAST_CLOCK_AT = longPreferencesKey("clock_last_at")
         val LAST_CLOCK_KIND = stringPreferencesKey("clock_last_kind")
@@ -44,7 +47,43 @@ class SettingsGuardStore private constructor(private val context: Context) {
     val enabled: Flow<Boolean> = data.map { it[Keys.ENABLED] ?: false }
 
     /** Switching on is always allowed; switching off goes through Block protection first (ProtectedChange.SettingOff). */
-    suspend fun setEnabled(value: Boolean) = context.guardDataStore.edit { it[Keys.ENABLED] = value }.let { }
+    suspend fun setEnabled(value: Boolean) = context.guardDataStore.edit {
+        it[Keys.ENABLED] = value
+        if (!value) { it[Keys.LOCK_MODE] = false; it[Keys.LOCK_EXIT_AT] = 0L } // switched on again = warn only
+    }.let { }
+
+    /** "Lock mode" (opt-in): close a watched page instead of only warning. See [GuardLock]. */
+    val lockMode: Flow<Boolean> = data.map { it[Keys.LOCK_MODE] ?: false }
+
+    /** Switching on is always allowed; off goes through Block protection, or the 24-hour way out. */
+    suspend fun setLockMode(value: Boolean) = context.guardDataStore.edit {
+        it[Keys.LOCK_MODE] = value
+        it[Keys.LOCK_EXIT_AT] = 0L // a new state starts without a pending way out
+    }.let { }
+
+    /** When the requested 24-hour way out switches Lock mode off (0 = not requested). */
+    val lockExitReadyAt: Flow<Long> = data.map { it[Keys.LOCK_EXIT_AT] ?: 0L }
+
+    suspend fun setLockExitReadyAt(value: Long) = context.guardDataStore.edit { it[Keys.LOCK_EXIT_AT] = value }.let { }
+
+    /** Switches Lock mode off when its way out is due. True if it did. */
+    suspend fun applyLockExitIfDue(now: Long): Boolean {
+        var applied = false
+        context.guardDataStore.edit {
+            if (GuardLock.exitDue(it[Keys.LOCK_EXIT_AT] ?: 0L, now)) {
+                it[Keys.LOCK_MODE] = false
+                it[Keys.LOCK_EXIT_AT] = 0L
+                applied = true
+            }
+        }
+        return applied
+    }
+
+    val closedCount: Flow<Int> = data.map { it[Keys.CLOSED_COUNT] ?: 0 }
+
+    suspend fun recordClosed() = context.guardDataStore.edit {
+        it[Keys.CLOSED_COUNT] = (it[Keys.CLOSED_COUNT] ?: 0) + 1
+    }.let { }
 
     /** Also warn on Date & time — only if the user ticks it. */
     val watchDateTime: Flow<Boolean> = data.map { it[Keys.WATCH_DATE_TIME] ?: false }

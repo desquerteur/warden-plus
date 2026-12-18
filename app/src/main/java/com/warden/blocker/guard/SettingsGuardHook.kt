@@ -1,6 +1,7 @@
 package com.warden.blocker.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -10,20 +11,22 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import com.warden.blocker.R
 import com.warden.blocker.accessibility.A11yNode
+import com.warden.blocker.time.TrustedClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
  * "Settings guard" inside the accessibility service — the service only calls [start],
  * [onEvent] and [stop]. Mode "Warn only": when a page that could switch Warden+ off is opened
  * ([SettingsPageDetector]), the user gets a short hint and it is counted. The page itself is
- * left alone. Changes of the clock are watched by [com.warden.blocker.time.TrustedClock].
+ * left alone. With the opt-in "Lock mode" ([GuardLock]) the page is closed instead (Back, then
+ * Home if it is still there). Only this running service closes pages: when Warden+ is stopped or
+ * crashes, nothing is closed. Changes of the clock are watched by [com.warden.blocker.time.TrustedClock].
  *
  * Cheap for everything else: events from packages that aren't watched return at once.
  */
@@ -38,6 +41,8 @@ class SettingsGuardHook(private val service: AccessibilityService) {
 
     @Volatile private var enabled = false
     @Volatile private var watchDateTime = false
+    @Volatile private var lockMode = false
+    @Volatile private var lockExitAt = 0L
 
     // Main thread only: the activity / dialog class of the last window change, per package.
     private var stateClass: String? = null
@@ -53,6 +58,8 @@ class SettingsGuardHook(private val service: AccessibilityService) {
             }
         }
         scope.launch { store.watchDateTime.collect { watchDateTime = it } }
+        scope.launch { store.lockMode.collect { lockMode = it } }
+        scope.launch { store.lockExitReadyAt.collect { lockExitAt = it } }
     }
 
     fun onEvent(event: AccessibilityEvent) {
@@ -77,17 +84,62 @@ class SettingsGuardHook(private val service: AccessibilityService) {
 
     private fun classFor(pkg: String): String? = if (stateClassPkg == pkg) stateClass else null
 
-    private fun launchScan(pkg: String, className: String?) {
+    private fun launchScan(pkg: String, className: String?, attempt: Int = 0, settleRetries: Int = SETTLE_RETRIES) {
         scope.launch {
-            val screen = snapshot(pkg, className) ?: return@launch
-            val target = detector.detect(screen, watchDateTime) ?: return@launch
+            val screen = snapshot(pkg, className)
+            val target = screen?.let { detector.detect(it, watchDateTime) }
+            if (target == null) {
+                // A page that is still loading (cold start of Settings) can go quiet before its
+                // text is there: in Lock mode look again for a few seconds.
+                if (lockMode && attempt == 0 && settleRetries > 0) {
+                    handler.postDelayed({ launchScan(pkg, classFor(pkg) ?: className, 0, settleRetries - 1) }, SETTLE_MS)
+                }
+                return@launch
+            }
+            if (lockMode && GuardLock.exitDue(lockExitAt, TrustedClock.now())) {
+                if (runCatching { store.applyLockExitIfDue(TrustedClock.now()) }.getOrDefault(false)) {
+                    lockMode = false
+                    lockExitAt = 0L
+                    handler.post { toast("Settings guard: Lock mode has ended – warn only again.") }
+                }
+            }
+            if (GuardLock.shouldClose(enabled, lockMode, lockExitAt, TrustedClock.now(), keyguardLocked())) {
+                close(pkg, className, target, attempt)
+                return@launch
+            }
+            if (attempt > 0) return@launch // a re-check after closing found nothing to close any more
             val now = SystemClock.elapsedRealtime()
             if (!throttle.shouldWarn(target, now)) return@launch
             runCatching { store.recordWarned(target, System.currentTimeMillis()) }
-            handler.post {
-                Toast.makeText(service, "Settings guard: ${target.label} can switch Warden+ off.", Toast.LENGTH_LONG).show()
+            handler.post { toast("Settings guard: ${target.label} can switch Warden+ off.") }
+        }
+    }
+
+    /**
+     * Lock mode: leave the page with Back; if it is still there a moment later (split screen, a
+     * page that ignores Back), go Home. Then look again, so a page that comes straight back
+     * (recent apps, a search in Settings) is closed again.
+     */
+    private suspend fun close(pkg: String, className: String?, target: GuardTarget, attempt: Int) {
+        val action = if (attempt == 0) AccessibilityService.GLOBAL_ACTION_BACK else AccessibilityService.GLOBAL_ACTION_HOME
+        handler.post { runCatching { service.performGlobalAction(action) } }
+        if (attempt == 0) {
+            runCatching { store.recordClosed() }
+            if (throttle.shouldWarn(target, SystemClock.elapsedRealtime())) {
+                handler.post { toast("Settings guard (Lock mode) closed: ${target.label}.") }
             }
         }
+        if (attempt < MAX_CLOSE_ATTEMPTS) {
+            handler.postDelayed({ launchScan(pkg, classFor(pkg) ?: className, attempt + 1) }, RECHECK_MS)
+        }
+    }
+
+    private fun keyguardLocked(): Boolean = runCatching {
+        service.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    }.getOrDefault(false)
+
+    private fun toast(text: String) {
+        runCatching { Toast.makeText(service, text, Toast.LENGTH_LONG).show() }
     }
 
     /** The window [pkg] shows in right now (app window or dialog), or null. */
@@ -102,6 +154,10 @@ class SettingsGuardHook(private val service: AccessibilityService) {
 
     private companion object {
         const val SCAN_DELAY_MS = 250L
+        const val RECHECK_MS = 600L
+        const val MAX_CLOSE_ATTEMPTS = 3
+        const val SETTLE_MS = 800L
+        const val SETTLE_RETRIES = 5
 
         fun selfIdentity(context: Context) = SelfIdentity(
             packageName = context.packageName,

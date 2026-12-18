@@ -216,6 +216,7 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
                 ProtectedChange.Setting.SETTINGS_GUARD -> SettingsGuardStore.get(context).setEnabled(false)
                 ProtectedChange.Setting.GUARD_DATE_TIME -> SettingsGuardStore.get(context).setWatchDateTime(false)
                 ProtectedChange.Setting.BROWSER_MODE -> s.setBrowserMode(false)
+                ProtectedChange.Setting.GUARD_LOCK -> SettingsGuardStore.get(context).setLockMode(false)
             }
             is ProtectedChange.LoosenAllow -> c.allowStore.update(change.edit::applyTo)
             is ProtectedChange.ShortenBlockUntil -> {

@@ -41,8 +41,8 @@ class SettingsGuardHook(private val service: AccessibilityService) {
 
     @Volatile private var enabled = false
     @Volatile private var watchDateTime = false
-    @Volatile private var lockMode = false
-    @Volatile private var lockExitAt = 0L
+    // One snapshot of guard, Lock mode and way out (see [GuardLockState]); OFF until the first read.
+    @Volatile private var lock = GuardLockState.OFF
 
     // Main thread only: the activity / dialog class of the last window change, per package.
     private var stateClass: String? = null
@@ -58,8 +58,7 @@ class SettingsGuardHook(private val service: AccessibilityService) {
             }
         }
         scope.launch { store.watchDateTime.collect { watchDateTime = it } }
-        scope.launch { store.lockMode.collect { lockMode = it } }
-        scope.launch { store.lockExitReadyAt.collect { lockExitAt = it } }
+        scope.launch { store.lockState.collect { lock = it } }
     }
 
     fun onEvent(event: AccessibilityEvent) {
@@ -91,19 +90,20 @@ class SettingsGuardHook(private val service: AccessibilityService) {
             if (target == null) {
                 // A page that is still loading (cold start of Settings) can go quiet before its
                 // text is there: in Lock mode look again for a few seconds.
-                if (lockMode && attempt == 0 && settleRetries > 0) {
+                if (lock.lockOn && attempt == 0 && settleRetries > 0) {
                     handler.postDelayed({ launchScan(pkg, classFor(pkg) ?: className, 0, settleRetries - 1) }, SETTLE_MS)
                 }
                 return@launch
             }
-            if (lockMode && GuardLock.exitDue(lockExitAt, TrustedClock.now())) {
+            var s = lock
+            if (s.lockOn && GuardLock.exitDue(s.exitReadyAt, TrustedClock.now())) {
                 if (runCatching { store.applyLockExitIfDue(TrustedClock.now()) }.getOrDefault(false)) {
-                    lockMode = false
-                    lockExitAt = 0L
+                    s = s.copy(lockOn = false, exitReadyAt = 0L)
+                    lock = s
                     handler.post { toast("Settings guard: Lock mode has ended – warn only again.") }
                 }
             }
-            if (GuardLock.shouldClose(enabled, lockMode, lockExitAt, TrustedClock.now(), keyguardLocked())) {
+            if (GuardLock.shouldClose(enabled && s.guardOn, s.lockOn, s.exitReadyAt, TrustedClock.now(), keyguardLocked())) {
                 close(pkg, className, target, attempt)
                 return@launch
             }

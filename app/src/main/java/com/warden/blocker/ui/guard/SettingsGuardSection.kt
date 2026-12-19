@@ -40,8 +40,23 @@ import kotlinx.coroutines.delay
 import com.warden.blocker.guard.describeClockChange
 import com.warden.blocker.util.PermissionsHelper
 import com.warden.blocker.wardenContainer
+import android.widget.Toast
+import com.warden.blocker.guard.GuardLockState
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.Date
+
+/**
+ * Runs a save; if it can't be written, nothing changed on disk, so the screen (which only shows
+ * what is stored) stays as it is and only says so.
+ */
+private suspend fun saveOrSay(context: android.content.Context, block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: IOException) {
+        Toast.makeText(context, "Couldn't save the Settings guard – nothing was changed.", Toast.LENGTH_LONG).show()
+    }
+}
 
 /**
  * Settings card for "Settings guard" (mode: warn only). Off by default; switching it on needs
@@ -64,11 +79,11 @@ fun SettingsGuardSection(modifier: Modifier = Modifier) {
 
     // Switching off goes through Block protection (PIN, a wait or a lock) like every other weakening.
     fun loosen(setting: ProtectedChange.Setting) {
-        scope.launch { context.wardenContainer.protection.request(ProtectedChange.SettingOff(setting)) }
+        scope.launch { saveOrSay(context) { context.wardenContainer.protection.request(ProtectedChange.SettingOff(setting)) } }
     }
 
     fun tighten(what: String, apply: suspend () -> Unit) {
-        scope.launch { context.wardenContainer.protection.tighten(what, apply) }
+        scope.launch { context.wardenContainer.protection.tighten(what) { saveOrSay(context, apply) } }
     }
 
     Card(modifier.fillMaxWidth()) {
@@ -192,8 +207,10 @@ fun SettingsGuardSection(modifier: Modifier = Modifier) {
 private fun LockModeBlock(store: SettingsGuardStore, onTurnOn: () -> Unit, onTurnOff: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val lockMode by store.lockMode.collectAsState(initial = false)
-    val exitAt by store.lockExitReadyAt.collectAsState(initial = 0L)
+    // One stored snapshot, so the switch and the way out never come from different writes.
+    val lock by store.lockState.collectAsState(initial = GuardLockState.OFF)
+    val lockMode = lock.lockOn
+    val exitAt = lock.exitReadyAt
     val closed by store.closedCount.collectAsState(initial = 0)
     var now by remember { mutableStateOf(TrustedClock.now()) }
 
@@ -203,8 +220,11 @@ private fun LockModeBlock(store: SettingsGuardStore, onTurnOn: () -> Unit, onTur
             now = TrustedClock.now()
             if (lockMode && exitAt > 0L) {
                 val normalized = GuardLock.normalizedExitReadyAt(exitAt, now)
-                if (normalized != exitAt) store.setLockExitReadyAt(normalized)
-                if (store.applyLockExitIfDue(now)) break
+                val ended = try {
+                    if (normalized != exitAt) store.setLockExitReadyAt(normalized)
+                    store.applyLockExitIfDue(now)
+                } catch (e: IOException) { false } // nothing written; the next round tries again
+                if (ended) break
             }
             delay(30_000L)
         }
@@ -229,14 +249,16 @@ private fun LockModeBlock(store: SettingsGuardStore, onTurnOn: () -> Unit, onTur
                 "${DateFormat.getDateFormat(context).format(Date(at))} ${DateFormat.getTimeFormat(context).format(Date(at))}.",
             style = MaterialTheme.typography.bodySmall,
         )
-        TextButton(onClick = { scope.launch { store.setLockExitReadyAt(0L) } }) { Text("Cancel the request") }
+        TextButton(onClick = { scope.launch { saveOrSay(context) { store.setLockExitReadyAt(0L) } } }) { Text("Cancel the request") }
     } else {
         TextButton(onClick = {
             scope.launch {
-                val t = TrustedClock.now()
-                val verdict = context.wardenContainer.protection.verdict(Loosening.SETTING_OFF)
-                val wait = GuardLock.exitWaitMillis(verdict, t)
-                if (wait == 0L) store.setLockMode(false) else store.setLockExitReadyAt(GuardLock.exitReadyAt(t, wait))
+                saveOrSay(context) {
+                    val t = TrustedClock.now()
+                    val verdict = context.wardenContainer.protection.verdict(Loosening.SETTING_OFF)
+                    val wait = GuardLock.exitWaitMillis(verdict, t)
+                    if (wait == 0L) store.setLockMode(false) else store.setLockExitReadyAt(GuardLock.exitReadyAt(t, wait))
+                }
             }
         }) { Text("End Lock mode (24 hours at most)") }
     }

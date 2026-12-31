@@ -131,6 +131,8 @@ fun SettingsScreen(vm: WardenViewModel, onOpenSetup: () -> Unit, onOpenProtectio
 
         GrayModeCard()
 
+        ListTransferCard(vm)
+
         SectionHeader("Help")
         RestartGuideCard()
         ActionCard(

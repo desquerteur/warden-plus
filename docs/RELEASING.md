@@ -1,5 +1,26 @@
 # Releasing Warden+
 
+## Signing boundary — 0.6.0
+
+Use the existing release keystore, **not** the key generation script below. Verify the signed
+APK with `apksigner verify --verbose --print-certs` before publishing. Certificate SHA-256:
+
+- 0.6.0 onwards: `2da1d13ea6ec2046f90b6cfddc48aadab68e0df9eb91fe0a422093df214fbc4f`
+- Through 0.5.2: `6f9dbf72687dd6905f9bfc776a2e6eaf8f405d63544bfe182d8fcee672ca9767`
+
+**Coming from 0.5.2 or earlier? Do not uninstall yet.** The signing key changed in 0.6.0.
+Android cannot install this version over the old one. Uninstalling deletes local data, and
+0.5.2 has no export. Record your rules and settings separately and verify the copy first.
+A one-time reinstall is required; device admin or uninstall protection may prevent removal.
+Do not start if you cannot safely remove the old installation. Re-enable permissions and
+configure protection again after checking the restored list.
+
+For local releases use the four signing environment variables listed below. Run
+`gradlew testDebugUnitTest` and `gradlew assembleRelease` separately. Verify version,
+package, APK digest and certificate before attaching the signed APK to the tagged release.
+Do not use automated publishing until its signing credentials match the new certificate.
+The following initial key setup applies to **new independent forks only**.
+
 ## Deutsch
 
 Neue Versionen baut GitHub automatisch. Die App findet sie über **Einstellungen → Updates → Check for updates**.

@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface BlockDao {
 
+    @Query("SELECT NOT EXISTS(SELECT 1 FROM blocked_items) AND NOT EXISTS(SELECT 1 FROM schedules) AND NOT EXISTS(SELECT 1 FROM access_grants)")
+    suspend fun isEmptyForRestore(): Boolean
+
     // --- Blocked items ---
     @Query("SELECT * FROM blocked_items ORDER BY label COLLATE NOCASE")
     fun observeItems(): Flow<List<BlockedItem>>

@@ -222,6 +222,7 @@ class AlwaysBlockTest {
     }
 
     private class FakeDao(private val rows: List<BlockedItem>) : BlockDao {
+        override suspend fun isEmptyForRestore() = rows.isEmpty()
         override fun observeItems(): Flow<List<BlockedItem>> = flowOf(rows)
         override suspend fun enabledItemsOfType(type: BlockType) = rows.filter { it.type == type && it.enabled }
         override suspend fun enabledTimedItems() = rows.filter { it.enabled && (it.activeFrom != null || it.activeUntil != null) }

@@ -30,6 +30,26 @@ class WizardControllerTest {
         (found ?: throw AssertionError("Timed out; last value: $last")).single()
     }
 
+    @Test fun restoreOnlyOnFirstWelcome() = runBlocking {
+        val store = newStore()
+        store.update { it.copy(status = WizardStatus.IN_PROGRESS) }
+        assertTrue(store.canRestore.first())
+        store.update { it.copy(step = WizardStep.NOTIFICATIONS) }
+        store.update { it.copy(step = WizardStep.WELCOME) }
+        assertTrue(!store.canRestore.first())
+        var writes = 0
+        assertTrue(runCatching { store.restoreAtWelcome { writes++ } }.isFailure)
+        assertEquals(0, writes)
+    }
+
+    @Test fun failedRestoreCanRetryButSuccessClosesImport() = runBlocking {
+        val store = newStore()
+        assertTrue(runCatching { store.restoreAtWelcome { error("Commit failed") } }.isFailure)
+        assertTrue(store.canRestore.first())
+        store.restoreAtWelcome {}
+        assertTrue(!store.canRestore.first())
+    }
+
     @Test fun appBlockingCardOpensRightOnAppBlocking() {
         // W3: the wizard was left on "First blocks" (or finished); Home's "App blocking is off"
         // card resumes it on "App blocking", and opening the wizard keeps that page.

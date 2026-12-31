@@ -24,7 +24,35 @@ private val Context.dataStore by preferencesDataStore(name = "warden_settings")
  */
 class SettingsStore(private val context: Context) {
 
+    /** Refuse to overwrite a configured installation, including a running lock or focus session. */
+    internal suspend fun restoreDefaultsFrom(backup: ListBackup) {
+        context.dataStore.edit { p ->
+            val initial = setOf(Keys.CURRENT_STREAK, Keys.LONGEST_STREAK, Keys.LAST_ACTIVE_DAY)
+            // A Room commit can fail after this edit. Only the exact same file and
+            // untouched preferences may resume that import; never reset unrelated state.
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(backup.encode())
+            val marker = android.util.Base64.encodeToString(digest, android.util.Base64.NO_WRAP)
+            if (p[Keys.RESTORE_FILE] != null) {
+                val restored = setOf(Keys.RESTORE_FILE, Keys.FIXED_BLOCKLIST, Keys.ALWAYS_ON,
+                    Keys.BLOCK_DOH, Keys.BLOCK_NOTIFICATIONS, Keys.RELATED_OFF)
+                check(p.asMap().keys.all { it in initial || it in restored })
+                check(p[Keys.RESTORE_FILE] == marker && p[Keys.FIXED_BLOCKLIST] == backup.fixed &&
+                    p[Keys.ALWAYS_ON] == backup.alwaysOn && p[Keys.BLOCK_DOH] == backup.blockDoh &&
+                    p[Keys.BLOCK_NOTIFICATIONS] == backup.blockNotifications && p[Keys.RELATED_OFF] == backup.relatedOff)
+                return@edit
+            }
+            check(p.asMap().keys.all { it in initial }) { "Settings already configured" }
+            p[Keys.RESTORE_FILE] = marker
+            p[Keys.FIXED_BLOCKLIST] = backup.fixed
+            p[Keys.ALWAYS_ON] = backup.alwaysOn
+            p[Keys.BLOCK_DOH] = backup.blockDoh
+            p[Keys.BLOCK_NOTIFICATIONS] = backup.blockNotifications
+            p[Keys.RELATED_OFF] = backup.relatedOff
+        }
+    }
+
     private object Keys {
+        val RESTORE_FILE = stringPreferencesKey("restore_file")
         val MASTER_ENABLED = booleanPreferencesKey("master_enabled")
         val FIXED_BLOCKLIST = booleanPreferencesKey("fixed_blocklist")
         val ALWAYS_ON = booleanPreferencesKey("always_on")

@@ -164,7 +164,10 @@ fun SetupWizardScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     when (page) {
-                        WizardStep.WELCOME -> WelcomePage()
+                        WizardStep.WELCOME -> {
+                            WelcomePage()
+                            com.warden.blocker.ui.ListTransferCard(vm, restoring = true)
+                        }
                         WizardStep.NOTIFICATIONS -> NotificationsPage(pageDone)
                         WizardStep.APP_BLOCKING -> AppBlockingPage(pageDone)
                         WizardStep.WEBSITE_BLOCKING -> WebsiteBlockingPage(pageDone)

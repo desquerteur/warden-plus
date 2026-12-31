@@ -33,6 +33,10 @@ line under each title, and nothing that shouts. Building blocks live in
    only a running lock makes irreversible goes through `ProtectionGuard.tighten`, which shows
    `LockInDialog`; never save something stricter around it.
 
+8. **Blocklist backup** – a filled section with one outlined action and inline status:
+   export in Settings, import only on the first Welcome screen. Preview targets in a scrollable confirmation
+   dialog. Keep file contents out of logs, notifications and saved UI state.
+
 ## Motion
 
 Short, calm, never playful (`Motion.SHORT` 150 ms, `MEDIUM` 260 ms, `LONG` 700 ms).

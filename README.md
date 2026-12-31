@@ -172,13 +172,32 @@ An always-blocked website keeps the website filter (VPN) running while the main 
 
 ## Install
 
+**Coming from 0.5.2 or earlier? Do not uninstall yet.** The signing key changed in 0.6.0.
+Android cannot install this version over the old one. Uninstalling deletes local data, and
+0.5.2 has no export. Record your rules and settings separately and verify the copy first.
+A one-time reinstall is required; device admin or uninstall protection may prevent removal.
+Do not start if you cannot safely remove the old installation. Re-enable permissions and
+configure protection again after checking the restored list.
+
 1. Download the newest `warden-plus-<version>.apk` from **[Releases](https://github.com/desquerteur/warden-plus/releases/latest)** and open it on your phone; allow *Install unknown apps* for the app you opened it with.
    - If the original Warden or an old debug build is installed, **uninstall it first** (same package name, different signing key).
 2. Follow the setup wizard.
    - **Android 13+:** if the accessibility switch is greyed out (*Restricted setting*), tap it once, then *Settings → Apps → Warden+ → ⋮ → Allow restricted settings*, and switch it on again. The wizard shows this with an animation.
    - **Other VPNs:** Android allows only one VPN at a time. If Tailscale or another VPN is active or set to *Always-on*, website blocking can't start – Warden+ tells you and opens the VPN settings.
 
+## Blocklist backup (0.6.0+)
+
+In *Settings → Blocklist backup*, export to a private location. The JSON is **not encrypted**:
+it contains app names, domains, pause prompts, per-entry limits and timing, schedules,
+the fixed-list and Always on switches, related-domain choices, DNS-over-HTTPS and notification
+preferences. Import from the **first Welcome screen** on a fresh install, before starting or skipping setup. Review the targets before confirming:
+always-blocked rules can take effect immediately. Import does not merge or replace existing rules.
+It leaves the main switch off. PIN, protection, permissions, sessions, usage history, external
+lists, categories, feed rules and other device-specific options are not restored.
+
 ## Updates
+
+The in-app updater works within a signing key generation, **not from 0.5.2 to 0.6.0**.
 
 *Settings → Updates* checks this repository's latest release, shows the notes and installs the new version after verifying it is signed with the same key. Updates keep your data and – since 0.2.2 – the accessibility permission. An optional daily check notifies you of new versions.
 

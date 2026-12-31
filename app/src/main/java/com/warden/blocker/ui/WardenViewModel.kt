@@ -214,6 +214,8 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
      */
     val filterConsentNeeded: SharedFlow<Unit> = _filterConsentNeeded.asSharedFlow()
 
+    fun onListRestored() = viewModelScope.launch { askForFilterIfNeeded() }
+
     private suspend fun askForFilterIfNeeded(item: BlockedItem? = null) {
         if (WardenVpnService.running) return
         // Only fixing the list should prompt for other entries whose consent was declined.

@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
+    val fixed by vm.fixedBlocklist.collectAsStateWithLifecycle()
     val items by vm.items.collectAsStateWithLifecycle()
     val blockedPackages = items.filter { it.type == BlockType.APP }.map { it.value }.toSet()
     var query by remember { mutableStateOf("") }
@@ -62,7 +63,8 @@ fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             // Counts for the apps tapped from now on; each one can be changed later in Blocklist.
-            WhenBlockedChoice(always, BlockType.APP, { always = it })
+            if (fixed) SupportingText("New apps follow the always-on blocklist.")
+            else WhenBlockedChoice(always, BlockType.APP, { always = it })
             Spacer(Modifier.height(12.dp))
 
             val list = apps
@@ -77,7 +79,7 @@ fun AppPickerScreen(vm: WardenViewModel, onBack: () -> Unit) {
                         val added = app.packageName in blockedPackages
                         Row(
                             Modifier.fillMaxWidth()
-                                .clickable(enabled = !added) { vm.addApp(app.packageName, app.label, always) }
+                                .clickable(enabled = !added) { vm.addApp(app.packageName, app.label, always && !fixed) }
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

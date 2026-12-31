@@ -40,7 +40,7 @@ class AccessController(
         val found = repo.appItem(packageName)
         if (active) {
             allowGate(packageName, found)?.let { return it }
-        } else if (found?.alwaysBlocked != true) {
+        } else if (found == null || !repo.alwaysApplies(found)) {
             return AccessDecision.Allow
         }
         val item = found ?: return AccessDecision.Allow

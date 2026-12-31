@@ -3,7 +3,6 @@ package com.warden.blocker.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.warden.blocker.block.AlwaysBlock
 import com.warden.blocker.block.BlockProtection
 import com.warden.blocker.block.PendingChange
 import com.warden.blocker.block.ProtectedChange
@@ -58,6 +57,18 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.masterEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val accessibilityUsed: StateFlow<Boolean> =
         container.settings.accessibilityUsed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val fixedBlocklist: StateFlow<Boolean> =
+        container.settings.fixedBlocklist.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setFixedBlocklist(value: Boolean) = viewModelScope.launch {
+        if (value) protectionGuard.tighten("The blocklist will stay active even when blocking is off") {
+            container.settings.setFixedBlocklist(true)
+            askForFilterIfNeeded()
+        } else {
+            protectionGuard.request(ProtectedChange.SettingOff(ProtectedChange.Setting.FIXED_BLOCKLIST))
+        }
+    }
+
     val alwaysOn: StateFlow<Boolean> =
         container.settings.alwaysOn.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -203,8 +214,10 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
      */
     val filterConsentNeeded: SharedFlow<Unit> = _filterConsentNeeded.asSharedFlow()
 
-    private fun askForFilterIfNeeded(item: BlockedItem) {
-        if (WardenVpnService.running || !AlwaysBlock.needsFilter(listOf(item), TrustedClock.now())) return
+    private suspend fun askForFilterIfNeeded(item: BlockedItem? = null) {
+        if (WardenVpnService.running) return
+        // Only fixing the list should prompt for other entries whose consent was declined.
+        if (!container.repository.needsFilterConsentFor(item)) return
         val app = getApplication<Application>()
         // Another VPN (e.g. Tailscale) runs: taking its place is up to the user, Home offers it.
         if (VpnController.consentIntent(app) != null && !VpnController.otherVpnActive(app)) _filterConsentNeeded.tryEmit(Unit)
@@ -272,7 +285,7 @@ class WardenViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             suspend fun save() {
                 container.repository.updateItem(item)
-                askForFilterIfNeeded(item)
+                if (item.type == BlockType.WEBSITE) askForFilterIfNeeded(item)
             }
             // Stricter = the way back would be a loosening; a new pause text alone is neither.
             if (!BlockProtection.itemEditLoosens(item, old)) save()

@@ -50,6 +50,7 @@ fun ItemEditorSheet(
     item: BlockedItem,
     onSave: (BlockedItem) -> Unit,
     onDismiss: () -> Unit,
+    fixed: Boolean = false,
     relatedBlocked: Boolean = true,
     onRelatedChange: (Boolean) -> Unit = {},
 ) {
@@ -78,7 +79,11 @@ fun ItemEditorSheet(
                 Text(item.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
                 Text("When to block", style = MaterialTheme.typography.labelLarge)
-                WhenBlockedChoice(always, item.type, { always = it })
+                if (fixed) {
+                    SupportingText("Always blocked by this list. Your time window still applies.")
+                } else {
+                    WhenBlockedChoice(always, item.type, { always = it })
+                }
 
                 Text("When opened", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

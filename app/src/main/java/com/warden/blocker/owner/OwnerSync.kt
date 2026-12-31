@@ -56,6 +56,7 @@ object OwnerSync {
                 c.repository.schedules.unit(),
                 c.settings.masterEnabled.unit(),
                 c.settings.alwaysOn.unit(),
+                c.settings.fixedBlocklist.unit(),
                 c.settings.focusEndsAt.unit(),
                 c.allowStore.config.unit(),
                 OwnerPrefs.get(app).policies.unit(),

@@ -13,6 +13,7 @@ import com.warden.blocker.allow.AllowOnlyDomainMatcher
 import com.warden.blocker.ui.alwaysBlockedSummary
 import com.warden.blocker.ui.itemSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -99,6 +100,66 @@ class AlwaysBlockTest {
         val wall = AccessDecision.HardBlock(app("stand-in", always = false))
         assertEquals(AccessDecision.Allow, decide(active = false, "other", gate = { _, _ -> wall }))
         assertEquals(wall, decide(active = true, "other", gate = { _, _ -> wall }))
+    }
+
+    @Test fun fixingAndUnfixingNeverRewritesIndividualModes() = runBlocking {
+        val fixed = MutableStateFlow(false)
+        val hard = app("hard", false)
+        val pause = app("pause", false, InterceptMode.PAUSE).copy(dailyLimitMinutes = 10)
+        val permanent = app("permanent", true)
+        val rows = mutableListOf(hard, permanent, app("disabled", false, enabled = false))
+        val repo = BlockRepository(FakeDao(rows), fixed)
+        var used = 0L
+        val access = AccessController(repo, { false }, { used })
+        assertEquals(AccessDecision.Allow, access.decideForPackage("hard"))
+        fixed.value = true
+        rows.add(pause)
+        assertEquals(AccessDecision.HardBlock(hard), access.decideForPackage("hard"))
+        assertEquals(AccessDecision.Allow, access.decideForPackage("disabled"))
+        assertEquals(AccessDecision.Allow, access.decideForPackage("other"))
+        assertEquals(AccessDecision.Pause(pause), access.decideForPackage("pause"))
+        used = 10L
+        assertEquals(AccessDecision.LimitReached(pause, LimitReason.TIME), access.decideForPackage("pause"))
+        fixed.value = false
+        assertEquals(AccessDecision.Allow, access.decideForPackage("hard"))
+        assertEquals(AccessDecision.Allow, access.decideForPackage("pause"))
+        assertEquals(AccessDecision.HardBlock(permanent), access.decideForPackage("permanent"))
+    }
+
+    @Test fun consentForANewSiteDoesNotDependOnAnotherAlwaysBlockedSite() = runBlocking {
+        val a = site("a.com")
+        val b = site("b.com", always = false)
+        val fixed = MutableStateFlow(false)
+        val repo = BlockRepository(FakeDao(listOf(a, b)), fixed)
+        assertTrue(repo.needsFilterConsentFor(a, now))
+        assertFalse(repo.needsFilterConsentFor(b, now))
+        fixed.value = true
+        assertTrue(repo.needsFilterConsentFor(null, now))
+        assertTrue(repo.needsFilterConsentFor(b, now))
+        assertFalse(repo.needsFilterConsentFor(b.copy(enabled = false), now))
+    }
+
+    @Test fun fixedListKeepsTheFilterReadyButRespectsWebsiteWindows() = runBlocking {
+        val fixed = MutableStateFlow(true)
+        val timed = site("later.com", always = false, from = now + 1, until = now + hour)
+        val repo = BlockRepository(FakeDao(listOf(timed, site(enabled = false))), fixed)
+        assertTrue(repo.alwaysSitesNeedFilter(now))
+        assertTrue(repo.enabledDomains(now, active = false).isEmpty())
+        assertEquals(listOf("later.com"), repo.enabledDomains(now + 1, active = false))
+        assertEquals(listOf(timed.id), repo.timedItemsInEffect(now + 1, active = false))
+        assertFalse(repo.alwaysSitesNeedFilter(now + hour))
+        assertTrue(repo.timedItemsInEffect(now + hour, active = false).isEmpty())
+        fixed.value = false
+        assertFalse(repo.alwaysSitesNeedFilter(now))
+        assertTrue(repo.enabledDomains(now + 1, active = false).isEmpty())
+        assertEquals(listOf("later.com"), repo.enabledDomains(now + 1, active = true))
+    }
+
+    @Test fun turningOffTheFixedListSurvivesTheProtectionQueue() {
+        val change = ProtectedChange.SettingOff(ProtectedChange.Setting.FIXED_BLOCKLIST)
+        assertEquals(Loosening.SETTING_OFF, change.kind)
+        assertEquals(change, ProtectedChange.fromJson(JSONObject(change.toJson().toString())))
+        assertEquals("Website · hard block · always", itemSummary(site(always = false), fixed = true))
     }
 
     // --- Websites ---

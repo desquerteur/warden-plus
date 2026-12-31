@@ -153,7 +153,11 @@ The architecture and privacy model of the original are described in [`SPEC.md`](
 
 ### Only when switched on, or always blocked
 
-Tap an entry in *Blocklist* → **When to block**. You can also choose it while adding apps or typing a website.
+Turn on **Blocklist → Always block this list** to keep all enabled apps and websites on your manual list blocked, even with the main switch off or outside schedules. New entries follow the list too. Tap an app to choose a hard block or a mindful pause and set its limits. Each entry's own switch and date window still apply. Websites need the VPN; imported hosts lists, feeds and categories are separate.
+
+The list switch starts off, including after an update. Turning it off again goes through Block protection (PIN, delay or lock date, if configured) and restores each entry's individual timing without changing its mode.
+
+With the list switch off, tap an entry in *Blocklist* → **When to block**. You can also choose it while adding apps or typing a website.
 
 | | Only when switched on (default) | Always blocked |
 | --- | --- | --- |

@@ -63,7 +63,7 @@ class WardenApp : Application() {
 
 class AppContainer(app: Application) {
     val settings = SettingsStore(app)
-    val repository = BlockRepository(WardenDatabase.get(app).blockDao())
+    val repository = BlockRepository(WardenDatabase.get(app).blockDao(), settings.fixedBlocklist)
     val hostsLists = HostsListRepository(app)
     val allowStore = AllowStore(app)
     val installedApps = InstalledAppsInfo(app)

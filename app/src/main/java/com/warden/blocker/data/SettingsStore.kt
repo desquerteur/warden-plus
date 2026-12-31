@@ -26,6 +26,7 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val MASTER_ENABLED = booleanPreferencesKey("master_enabled")
+        val FIXED_BLOCKLIST = booleanPreferencesKey("fixed_blocklist")
         val ALWAYS_ON = booleanPreferencesKey("always_on")
         val STRICT_MODE = booleanPreferencesKey("strict_mode")
         val PIN_HASH = stringPreferencesKey("pin_hash")
@@ -136,6 +137,12 @@ class SettingsStore(private val context: Context) {
 
     suspend fun markAccessibilityUsed() =
         context.dataStore.edit { it[Keys.ACCESSIBILITY_USED] = true }.let { }
+
+    // Applies to manual entries only. Never rewrite their individual "When to block" choices.
+    val fixedBlocklist: Flow<Boolean> = context.dataStore.data.map { it[Keys.FIXED_BLOCKLIST] ?: false }
+
+    suspend fun setFixedBlocklist(value: Boolean) =
+        context.dataStore.edit { it[Keys.FIXED_BLOCKLIST] = value }.let { }
 
     val masterEnabled: Flow<Boolean> = context.dataStore.data.map { it[Keys.MASTER_ENABLED] ?: false }
     val alwaysOn: Flow<Boolean> = context.dataStore.data.map { it[Keys.ALWAYS_ON] ?: true }

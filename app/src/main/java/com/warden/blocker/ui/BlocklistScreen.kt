@@ -67,6 +67,7 @@ fun BlocklistScreen(
     onOpenAllowOnly: () -> Unit = {},
     onOpenCategories: () -> Unit = {},
 ) {
+    val fixed by vm.fixedBlocklist.collectAsStateWithLifecycle()
     val items by vm.items.collectAsStateWithLifecycle()
     val justAdded by vm.justAdded.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
@@ -80,7 +81,7 @@ fun BlocklistScreen(
     ScrollToTopOnReselect(listState)
 
     fun submit() {
-        if (vm.addWebsite(input, inputAlways)) {
+        if (vm.addWebsite(input, inputAlways && !fixed)) {
             input = ""
             inputAlways = false
             // Make room for the list so the new entry can be seen (the keyboard covered it).
@@ -119,6 +120,13 @@ fun BlocklistScreen(
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(CardSpacing)) {
                 PageTitle("Blocklist")
+                SwitchCard(
+                    title = "Always block this list",
+                    text = "Keep enabled apps and sites blocked even with the main switch off or outside schedules. " +
+                        "Each keeps its mode and time limits.",
+                    checked = fixed,
+                    onCheckedChange = { vm.setFixedBlocklist(it) },
+                )
                 Row(Modifier.tourTarget(TourIds.BLOCKLIST_ADD_SITE), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = input,
@@ -137,7 +145,7 @@ fun BlocklistScreen(
                     Button(onClick = { submit() }, modifier = Modifier.padding(start = 8.dp)) { Text("Add") }
                 }
                 // Folds open while a website is being typed, so the page stays calm otherwise.
-                AnimatedVisibility(input.isNotBlank()) {
+                AnimatedVisibility(input.isNotBlank() && !fixed) {
                     WhenBlockedChoice(inputAlways, BlockType.WEBSITE, { inputAlways = it })
                 }
                 // Everything else that blocks: one quiet card of entries instead of a wall of buttons.
@@ -185,7 +193,7 @@ fun BlocklistScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.label, style = MaterialTheme.typography.titleMedium)
-                        SupportingText(itemSummary(item))
+                        SupportingText(itemSummary(item, fixed))
                         SpanLabel(item.activeFrom, item.activeUntil)
                     }
                     Switch(checked = item.enabled, onCheckedChange = { vm.toggleItem(item) })
@@ -201,6 +209,7 @@ fun BlocklistScreen(
     editing?.let { current ->
         ItemEditorSheet(
             item = current,
+            fixed = fixed,
             relatedBlocked = com.warden.blocker.block.RelatedDomains.normalize(current.value) !in relatedOff,
             onRelatedChange = { vm.setRelatedBlocked(current, it) },
             // A shorter "until …" or a later "from …" asks Block protection first (in saveItem).
@@ -213,8 +222,8 @@ fun BlocklistScreen(
 /** Lazy items above the first entry (the header block). */
 private const val HEADER_ITEMS = 1
 
-internal fun itemSummary(item: BlockedItem): String {
-    val always = if (item.alwaysBlocked) " · always" else ""
+internal fun itemSummary(item: BlockedItem, fixed: Boolean = false): String {
+    val always = if (fixed || item.alwaysBlocked) " · always" else ""
     if (item.type == BlockType.WEBSITE) return "Website · hard block$always"
     return when (item.interceptMode) {
         InterceptMode.BLOCK -> "App · hard block$always"

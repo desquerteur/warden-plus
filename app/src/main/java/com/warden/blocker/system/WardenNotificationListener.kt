@@ -27,7 +27,7 @@ class WardenNotificationListener : NotificationListenerService() {
             val container = wardenContainer
             if (!container.settings.blockNotifications.first()) return@launch
             val item = container.repository.appItem(pkg) ?: return@launch
-            if (!item.alwaysBlocked && !container.blockEngine.isBlockingActiveNow()) return@launch
+            if (!container.repository.alwaysApplies(item) && !container.blockEngine.isBlockingActiveNow()) return@launch
             if (item.enabled) cancelNotification(key)
         }
     }

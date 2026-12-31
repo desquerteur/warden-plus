@@ -103,6 +103,7 @@ fun HomeScreen(
     val schedules by vm.schedules.collectAsStateWithLifecycle()
     val focusEndsAt by vm.focusEndsAt.collectAsStateWithLifecycle()
     val focusStrict by vm.focusStrict.collectAsStateWithLifecycle()
+    val fixed by vm.fixedBlocklist.collectAsStateWithLifecycle()
     val items by vm.items.collectAsStateWithLifecycle()
     val hostsLists by vm.hostsLists.collectAsStateWithLifecycle()
     val summary = protectedSummary(items.count { it.enabled }, hostsLists)
@@ -113,8 +114,8 @@ fun HomeScreen(
     val focusActive = focusEndsAt > TrustedClock.now()
     val protecting = enabled || focusActive
     // Entries set to "Always blocked" block with the switch off too; websites among them need the filter.
-    val alwaysCount = items.count { AlwaysBlock.blocksNow(it, active = false, TrustedClock.now()) }
-    val filterWanted = protecting || AlwaysBlock.needsFilter(items, TrustedClock.now())
+    val alwaysCount = items.count { AlwaysBlock.blocksNow(it, active = false, TrustedClock.now(), fixed) }
+    val filterWanted = protecting || AlwaysBlock.needsFilter(items, TrustedClock.now(), fixed)
     var showPaused by remember { mutableStateOf(false) }
     LaunchedEffect(filterWanted, vpnRunning) {
         showPaused = false
@@ -231,7 +232,11 @@ fun HomeScreen(
                 Spacer(Modifier.height(4.dp))
                 BlockingHeadline(enabled, alwaysOn, focusEndsAt, schedules)
                 Text(
-                    if (!protecting && alwaysCount > 0) alwaysBlockedSummary(alwaysCount) else summary,
+                    when {
+                        protecting || alwaysCount == 0 -> summary
+                        fixed -> "Blocklist still active · $alwaysCount"
+                        else -> alwaysBlockedSummary(alwaysCount)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (protecting || alwaysCount > 0) {

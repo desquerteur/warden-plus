@@ -49,6 +49,7 @@ sealed class ProtectedChange(val kind: Loosening) {
     data class SetGrayMode(val config: GrayModeConfig) : ProtectedChange(Loosening.WEAKEN_GRAY_MODE)
 
     enum class Setting(val label: String) {
+        FIXED_BLOCKLIST("Always block this list"),
         ALWAYS_ON("Always on"), BLOCK_DOH("Block DNS-over-HTTPS"), BLOCK_NOTIFICATIONS("Block notifications"),
         SETTINGS_GUARD("Settings guard"), GUARD_DATE_TIME("Settings guard: Also Date & time"),
         BROWSER_MODE("Browser mode"), GUARD_LOCK("Settings guard: Lock mode"),

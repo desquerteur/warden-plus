@@ -210,6 +210,7 @@ class ProtectionGuard(private val context: Context, private val c: AppContainer)
             is ProtectedChange.RemoveHostsList -> c.hostsLists.delete(change.listId)
             is ProtectedChange.DisableFeedBlock -> s.setFeatureEnabled(change.featureKey, false)
             is ProtectedChange.SettingOff -> when (change.setting) {
+                ProtectedChange.Setting.FIXED_BLOCKLIST -> s.setFixedBlocklist(false)
                 ProtectedChange.Setting.ALWAYS_ON -> s.setAlwaysOn(false)
                 ProtectedChange.Setting.BLOCK_DOH -> s.setBlockDoh(false)
                 ProtectedChange.Setting.BLOCK_NOTIFICATIONS -> s.setBlockNotifications(false)

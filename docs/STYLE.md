@@ -25,7 +25,9 @@ line under each title, and nothing that shouts. Building blocks live in
    320 dp. Pickers (clock, calendar) stay as they are.
 6. **One choice, one look** – "Only when switched on" / "Always blocked" is always
    `WhenBlockedChoice` (two `FilterChip`s and one muted line saying what it means); in a list
-   entry it is just "· always" in the second line.
+   entry it is just "· always" in the second line. The list-wide override is a single
+   `SwitchCard` below the Blocklist title. While on, show the effective "· always" label
+   and replace per-entry timing chips with a hint; keep mode and window controls visible.
 
 7. **Can't be undone** – a choice that locks by itself: `IrreversibleConfirmDialog`. A change that
    only a running lock makes irreversible goes through `ProtectionGuard.tighten`, which shows

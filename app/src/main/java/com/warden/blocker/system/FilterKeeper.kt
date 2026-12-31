@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -61,7 +62,9 @@ object FilterKeeper {
         }
         // With the main switch off, "Always blocked" websites alone decide whether the filter runs.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            c.repository.items.map { AlwaysBlock.needsFilter(it, TrustedClock.now()) }.distinctUntilChanged()
+            combine(c.repository.items, c.settings.fixedBlocklist) { items, fixed ->
+                AlwaysBlock.needsFilter(items, TrustedClock.now(), fixed)
+            }.distinctUntilChanged()
                 .collectLatest { needed ->
                     delay(ITEMS_SETTLE_MS)
                     runCatching { if (needed) ensureRunning(app, notifyOnFailure = false) else stopIfUnneeded(app) }
